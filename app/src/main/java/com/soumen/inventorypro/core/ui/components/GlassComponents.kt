@@ -16,16 +16,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -305,6 +313,7 @@ fun SectionHeader(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppDropdownField(
     label: String,
@@ -312,10 +321,18 @@ fun AppDropdownField(
     options: List<String>,
     onOptionSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
-    trailingAction: (@Composable () -> Unit)? = null
+    trailingAction: (@Composable () -> Unit)? = null,
+    addActionLabel: String? = null,
+    onAddNew: (() -> Unit)? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Box(modifier = modifier) {
+    val menuColor = LocalGlassTokens.current.cardElevatedColor
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = modifier
+    ) {
         OutlinedTextField(
             value = selectedText,
             onValueChange = {},
@@ -326,36 +343,69 @@ fun AppDropdownField(
                     if (trailingAction != null) {
                         trailingAction()
                     }
-                    Icon(
-                        imageVector = Icons.Default.ArrowDropDown,
-                        contentDescription = "Expand $label",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
                 }
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { expanded = true },
-            singleLine = true
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true),
+            singleLine = true,
+            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(
+                focusedContainerColor = menuColor,
+                unfocusedContainerColor = menuColor
+            )
         )
-        // Transparent click overlay so the whole field reliably opens the dropdown
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .padding(end = if (trailingAction != null) 48.dp else 0.dp)
-                .clickable { expanded = true }
-        )
-        DropdownMenu(
+        ExposedDropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false }
+            onDismissRequest = { expanded = false },
+            containerColor = menuColor,
+            tonalElevation = 0.dp,
+            shadowElevation = 6.dp
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(option) },
+                    text = {
+                        Text(
+                            text = option,
+                            fontWeight = if (option == selectedText) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (option == selectedText) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    },
                     onClick = {
                         expanded = false
                         onOptionSelected(option)
-                    }
+                    },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                )
+            }
+            if (onAddNew != null) {
+                if (options.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                }
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = addActionLabel ?: "+ Add New $label",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onAddNew()
+                    },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
                 )
             }
         }
@@ -363,24 +413,66 @@ fun AppDropdownField(
 }
 
 @Composable
+fun ProtectedInlineAddDialog(
+    title: String,
+    label: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+    placeholder: String = ""
+) {
+    var text by remember { mutableStateOf("") }
+    ProtectedModalDialog(
+        title = title,
+        onDismiss = onDismiss,
+        footer = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        if (text.isNotBlank()) {
+                            onSave(text.trim())
+                            onDismiss()
+                        }
+                    }
+                ) { Text("Add") }
+            }
+        }
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            label = { Text(label) },
+            placeholder = if (placeholder.isNotBlank()) ({ Text(placeholder) }) else null,
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun EmptyStateCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
+    onAction: (() -> Unit)? = null,
+    secondaryActions: List<Pair<String, () -> Unit>> = emptyList()
 ) {
     GlassCard(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 20.dp),
+                .padding(vertical = 24.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Icon(
@@ -388,14 +480,14 @@ fun EmptyStateCard(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier
-                        .padding(14.dp)
-                        .size(28.dp)
+                        .padding(16.dp)
+                        .size(32.dp)
                 )
             }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold
             )
             Text(
                 text = subtitle,
@@ -403,8 +495,20 @@ fun EmptyStateCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (actionLabel != null && onAction != null) {
-                TextButton(onClick = onAction) {
+                Button(onClick = onAction) {
                     Text(actionLabel, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (secondaryActions.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    secondaryActions.forEach { (label, handler) ->
+                        OutlinedButton(onClick = handler) {
+                            Text(label, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
             }
         }

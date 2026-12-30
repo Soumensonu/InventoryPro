@@ -15,11 +15,13 @@ enum class AppRoute {
     PARTIES,
     USAGE_PURPOSES,
 
-    // Group 3 / Group 4 placeholder routes
+    // Group 3 / Group 4 / Upgraded routes
     REPORTS,
     BATCHES_EXPIRY,
     CLOSING_AUDIT,
     APPROVALS,
+    MATERIAL_REQUISITIONS,
+    VENDOR_PROFILE,
     AI_ASSISTANT,
     BACKUP_RESTORE,
     CHECK_UPDATES

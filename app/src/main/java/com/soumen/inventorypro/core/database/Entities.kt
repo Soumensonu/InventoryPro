@@ -23,6 +23,30 @@ data class StoreEntity(
 )
 
 @Entity(
+    tableName = "categories",
+    foreignKeys = [
+        ForeignKey(
+            entity = StoreEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["storeId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["storeId"]),
+        Index(value = ["parentId"])
+    ]
+)
+data class CategoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val storeId: Long,
+    val name: String,
+    val parentId: Long? = null,
+    val sortOrder: Int = 0,
+    val iconName: String = "category"
+)
+
+@Entity(
     tableName = "items",
     foreignKeys = [
         ForeignKey(
@@ -46,6 +70,8 @@ data class ItemEntity(
     val sku: String = "",
     val barcode: String = "",
     val category: String = "General",
+    val subCategory: String = "",
+    val preferredVendorId: Long? = null,
     val baseUnit: String = "pcs",
     val imageUri: String? = null,
     val description: String = "",
@@ -179,10 +205,14 @@ data class PartyEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,
     val type: PartyType = PartyType.BOTH,
+    val contactPerson: String = "",
     val phone: String = "",
+    val whatsappNumber: String = "",
     val email: String = "",
     val address: String = "",
     val gstNumber: String = "",
+    val suppliedCategoriesCsv: String = "",
+    val paymentTerms: String = "Cash",
     val creditLimitPaise: Long = 0L,
     val currentBalancePaise: Long = 0L
 )

@@ -24,7 +24,8 @@ data class FieldVisibilitySettings(
     val showMinStock: Boolean = true,
     val showPriceInOrderShare: Boolean = true,
     val allowNegativeStock: Boolean = false,
-    val requireApprovalForAudit: Boolean = false
+    val requireApprovalForAudit: Boolean = false,
+    val requireMrApproval: Boolean = false
 )
 
 @Serializable
@@ -40,7 +41,7 @@ data class PdfColumnSettings(
 
 @Serializable
 data class AppConfigState(
-    val themeModeName: String = "LIGHT",
+    val themeModeName: String = "SYSTEM",
     val languageCode: String = "en",
     val activeStoreId: Long = 1L,
     val companyProfile: CompanyProfile = CompanyProfile(),

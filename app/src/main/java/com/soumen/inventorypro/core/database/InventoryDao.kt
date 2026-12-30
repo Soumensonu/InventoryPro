@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.soumen.inventorypro.core.model.ApprovalStatus
+import com.soumen.inventorypro.core.model.MrStatus
 import com.soumen.inventorypro.core.model.OrderStatus
 import kotlinx.coroutines.flow.Flow
 
@@ -34,6 +35,40 @@ interface InventoryDao {
 
     @Delete
     suspend fun deleteStore(store: StoreEntity)
+
+    // --- Categories (2-Level Hierarchy: Main -> Sub) ---
+    @Query("SELECT * FROM categories WHERE storeId = :storeId ORDER BY CASE WHEN parentId IS NULL THEN 0 ELSE 1 END, sortOrder ASC, name ASC")
+    fun observeCategoriesForStore(storeId: Long): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories WHERE storeId = :storeId ORDER BY CASE WHEN parentId IS NULL THEN 0 ELSE 1 END, sortOrder ASC, name ASC")
+    suspend fun getCategoriesForStore(storeId: Long): List<CategoryEntity>
+
+    @Query("SELECT * FROM categories WHERE id = :id LIMIT 1")
+    suspend fun getCategoryById(id: Long): CategoryEntity?
+
+    @Query("SELECT COUNT(*) FROM categories WHERE storeId = :storeId")
+    suspend fun getCategoryCount(storeId: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertCategory(category: CategoryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertCategories(categories: List<CategoryEntity>): List<Long>
+
+    @Update
+    suspend fun updateCategory(category: CategoryEntity)
+
+    @Delete
+    suspend fun deleteCategory(category: CategoryEntity)
+
+    @Query("DELETE FROM categories WHERE parentId = :parentId")
+    suspend fun deleteSubCategories(parentId: Long)
+
+    @Query("UPDATE items SET category = :newName WHERE storeId = :storeId AND category = :oldName")
+    suspend fun renameItemMainCategory(storeId: Long, oldName: String, newName: String)
+
+    @Query("UPDATE items SET subCategory = :newName WHERE storeId = :storeId AND subCategory = :oldName")
+    suspend fun renameItemSubCategory(storeId: Long, oldName: String, newName: String)
 
     // --- Items ---
     @Query("SELECT * FROM items WHERE storeId = :storeId ORDER BY name ASC")
@@ -224,6 +259,61 @@ interface InventoryDao {
     @Update
     suspend fun updatePurchaseOrderItem(item: PurchaseOrderItemEntity)
 
+    @Query("SELECT * FROM purchase_orders WHERE storeId = :storeId AND (supplierPartyId = :vendorId OR LOWER(supplierName) = LOWER(:vendorName)) ORDER BY orderDate DESC, id DESC")
+    suspend fun getPurchaseOrdersForVendor(storeId: Long, vendorId: Long, vendorName: String): List<PurchaseOrderEntity>
+
+    @Query("SELECT * FROM purchase_order_items WHERE purchaseOrderId IN (SELECT id FROM purchase_orders WHERE storeId = :storeId) ORDER BY id DESC")
+    suspend fun getAllPurchaseOrderItemsForStore(storeId: Long): List<PurchaseOrderItemEntity>
+
+    // --- Material Requisitions (MR) ---
+    @Query("SELECT * FROM material_requisitions WHERE storeId = :storeId ORDER BY createdAt DESC, id DESC")
+    fun observeMaterialRequisitions(storeId: Long): Flow<List<MaterialRequisitionEntity>>
+
+    @Query("SELECT * FROM material_requisitions WHERE storeId = :storeId ORDER BY createdAt DESC, id DESC")
+    suspend fun getAllMaterialRequisitionsForStore(storeId: Long): List<MaterialRequisitionEntity>
+
+    @Query("SELECT * FROM material_requisitions WHERE storeId = :storeId AND status = :status ORDER BY createdAt DESC, id DESC")
+    fun observeMaterialRequisitionsByStatus(storeId: Long, status: MrStatus): Flow<List<MaterialRequisitionEntity>>
+
+    @Query("SELECT * FROM material_requisitions WHERE id = :mrId LIMIT 1")
+    suspend fun getMaterialRequisitionById(mrId: Long): MaterialRequisitionEntity?
+
+    @Query("SELECT COUNT(*) FROM material_requisitions WHERE storeId = :storeId")
+    suspend fun getMaterialRequisitionCount(storeId: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertMaterialRequisition(mr: MaterialRequisitionEntity): Long
+
+    @Update
+    suspend fun updateMaterialRequisition(mr: MaterialRequisitionEntity)
+
+    @Delete
+    suspend fun deleteMaterialRequisition(mr: MaterialRequisitionEntity)
+
+    @Query("SELECT * FROM material_requisition_items WHERE mrId = :mrId ORDER BY id ASC")
+    fun observeMrItems(mrId: Long): Flow<List<MaterialRequisitionItemEntity>>
+
+    @Query("SELECT * FROM material_requisition_items WHERE mrId = :mrId ORDER BY id ASC")
+    suspend fun getMrItems(mrId: Long): List<MaterialRequisitionItemEntity>
+
+    @Query("SELECT * FROM material_requisition_items WHERE mrId IN (SELECT id FROM material_requisitions WHERE storeId = :storeId) ORDER BY id ASC")
+    fun observeAllMrItemsForStore(storeId: Long): Flow<List<MaterialRequisitionItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertMrItem(item: MaterialRequisitionItemEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertMrItems(items: List<MaterialRequisitionItemEntity>)
+
+    @Update
+    suspend fun updateMrItem(item: MaterialRequisitionItemEntity)
+
+    @Delete
+    suspend fun deleteMrItem(item: MaterialRequisitionItemEntity)
+
+    @Query("DELETE FROM material_requisition_items WHERE mrId = :mrId")
+    suspend fun clearMrItems(mrId: Long)
+
     // --- Outbound Transactions ---
     @Query("SELECT * FROM outbound_transactions WHERE storeId = :storeId ORDER BY timestamp DESC, id DESC")
     fun observeOutboundTransactions(storeId: Long): Flow<List<OutboundTransactionEntity>>
@@ -352,4 +442,13 @@ interface InventoryDao {
 
     @Query("SELECT * FROM stock_approvals ORDER BY id ASC")
     suspend fun getAllStockApprovalsSnapshot(): List<StockApprovalEntity>
+
+    @Query("SELECT * FROM categories ORDER BY id ASC")
+    suspend fun getAllCategoriesSnapshot(): List<CategoryEntity>
+
+    @Query("SELECT * FROM material_requisitions ORDER BY id ASC")
+    suspend fun getAllMaterialRequisitionsSnapshot(): List<MaterialRequisitionEntity>
+
+    @Query("SELECT * FROM material_requisition_items ORDER BY id ASC")
+    suspend fun getAllMrItemsSnapshot(): List<MaterialRequisitionItemEntity>
 }

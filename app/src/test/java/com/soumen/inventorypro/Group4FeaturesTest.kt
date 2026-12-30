@@ -176,4 +176,46 @@ class Group4FeaturesTest {
         assertEquals(0, OtaUpdateManager.compareSemver("v2.0.0-beta1", "2.0.0"))
         assertEquals("Soumensonu/InventoryPro", SecureSecretsStore.DEFAULT_OTA_REPO)
     }
+
+    @Test
+    fun geminiModelHelpers_defaultAndFilterGenerateContentModels() {
+        assertEquals("gemini-3.5-flash-lite", GeminiAiService.DEFAULT_MODEL)
+        assertTrue("gemini-3.5-flash-lite" in GeminiAiService.RECOMMENDED_MODELS)
+        assertTrue("gemini-3.8-flash" in GeminiAiService.RECOMMENDED_MODELS)
+
+        assertEquals("gemini-3.5-flash-lite", GeminiAiService.normalizeModelId("models/gemini-3.5-flash-lite"))
+        assertEquals("gemini-3.8-flash", GeminiAiService.normalizeModelId("  gemini-3.8-flash  "))
+        assertEquals("gemini-3.5-flash-lite", GeminiAiService.normalizeModelId("   "))
+        assertEquals("gemini-3.5-flash-lite", GeminiAiService.normalizeModelId(null))
+
+        val modelsJson = """
+            {
+              "models": [
+                {
+                  "name": "models/text-embedding-004",
+                  "supportedGenerationMethods": ["embedContent"]
+                },
+                {
+                  "name": "models/gemini-3.8-flash",
+                  "supportedGenerationMethods": ["generateContent", "countTokens"]
+                },
+                {
+                  "name": "models/gemini-3.5-pro",
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/gemini-3.5-flash-lite",
+                  "supportedGenerationMethods": ["generateContent"]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = GeminiAiService.parseAvailableModels(modelsJson)
+        assertEquals(
+            listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-pro"),
+            parsed
+        )
+        assertTrue(GeminiAiService.parseAvailableModels("{broken").isEmpty())
+    }
 }

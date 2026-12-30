@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.soumen.inventorypro.core.ai.GeminiAiService
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -34,6 +35,14 @@ class SecureSecretsStore(context: Context) {
     }
 
     fun hasGeminiApiKey(): Boolean = getGeminiApiKey().isNotBlank()
+
+    fun getGeminiModel(): String =
+        GeminiAiService.normalizeModelId(prefs.getString(KEY_GEMINI_MODEL, GeminiAiService.DEFAULT_MODEL))
+
+    fun setGeminiModel(modelId: String) {
+        val normalized = GeminiAiService.normalizeModelId(modelId)
+        prefs.edit().putString(KEY_GEMINI_MODEL, normalized).apply()
+    }
 
     fun getGoogleOAuthClientId(): String = getDecrypted(KEY_GOOGLE_OAUTH_CLIENT_ID).orEmpty()
 
@@ -117,6 +126,7 @@ class SecureSecretsStore(context: Context) {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
         private const val KEY_GEMINI_API_KEY = "enc_gemini_api_key"
+        private const val KEY_GEMINI_MODEL = "gemini_selected_model"
         private const val KEY_GOOGLE_OAUTH_CLIENT_ID = "enc_google_oauth_client_id"
         private const val KEY_DRIVE_ACCESS_TOKEN = "enc_drive_access_token"
         private const val KEY_OTA_REPO = "ota_github_repo"

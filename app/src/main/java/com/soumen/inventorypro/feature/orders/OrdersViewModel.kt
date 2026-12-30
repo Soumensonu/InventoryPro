@@ -29,10 +29,12 @@ data class PoLineDraft(
     val existingItemId: Long?,
     val itemName: String,
     val categoryIfNew: String?,
+    val subCategoryIfNew: String? = null,
     val unitName: String,
     val qtyScaled: Long,
     val unitCostPaise: Long,
-    val gstPercentScaled: Long = 0L
+    val gstPercentScaled: Long = 0L,
+    val saveNewToInventoryImmediately: Boolean = false
 )
 
 data class PoDeliveryLineDraft(
@@ -143,11 +145,26 @@ class OrdersViewModel(
                         )
                         dao.insertPurchaseOrderItems(
                             lines.map { line ->
+                                val resolvedId = if (line.existingItemId == null && line.saveNewToInventoryImmediately) {
+                                    dao.insertItem(
+                                        ItemEntity(
+                                            storeId = store.id,
+                                            name = line.itemName.trim(),
+                                            category = line.categoryIfNew?.ifBlank { "General" } ?: "General",
+                                            subCategory = line.subCategoryIfNew.orEmpty().trim(),
+                                            baseUnit = line.unitName,
+                                            avgCostPaise = line.unitCostPaise,
+                                            gstPercentScaled = line.gstPercentScaled
+                                        )
+                                    )
+                                } else line.existingItemId
+
                                 PurchaseOrderItemEntity(
                                     purchaseOrderId = poId,
-                                    itemId = line.existingItemId,
+                                    itemId = resolvedId,
                                     itemName = line.itemName.trim(),
-                                    categoryIfNew = if (line.existingItemId == null) line.categoryIfNew ?: "General" else null,
+                                    categoryIfNew = if (resolvedId == null) line.categoryIfNew ?: "General" else null,
+                                    subCategoryIfNew = if (resolvedId == null) line.subCategoryIfNew else null,
                                     unitName = line.unitName,
                                     orderedQtyScaled = line.qtyScaled,
                                     unitCostPaise = line.unitCostPaise,
@@ -171,8 +188,6 @@ class OrdersViewModel(
                                 notes = notes.trim()
                             )
                         )
-                        // Re-insert items? Existing DAO has insert & update; keep safe by updating existing IDs where present
-                        // or adding new drafts using a clean helper query in the next step.
                         val existingItems = dao.getPurchaseOrderItems(editingPoId)
                         lines.forEach { draft ->
                             val match = existingItems.firstOrNull {
@@ -189,12 +204,27 @@ class OrdersViewModel(
                                     )
                                 )
                             } else {
+                                val resolvedId = if (draft.existingItemId == null && draft.saveNewToInventoryImmediately) {
+                                    dao.insertItem(
+                                        ItemEntity(
+                                            storeId = store.id,
+                                            name = draft.itemName.trim(),
+                                            category = draft.categoryIfNew?.ifBlank { "General" } ?: "General",
+                                            subCategory = draft.subCategoryIfNew.orEmpty().trim(),
+                                            baseUnit = draft.unitName,
+                                            avgCostPaise = draft.unitCostPaise,
+                                            gstPercentScaled = draft.gstPercentScaled
+                                        )
+                                    )
+                                } else draft.existingItemId
+
                                 dao.insertPurchaseOrderItem(
                                     PurchaseOrderItemEntity(
                                         purchaseOrderId = editingPoId,
-                                        itemId = draft.existingItemId,
+                                        itemId = resolvedId,
                                         itemName = draft.itemName.trim(),
-                                        categoryIfNew = if (draft.existingItemId == null) draft.categoryIfNew ?: "General" else null,
+                                        categoryIfNew = if (resolvedId == null) draft.categoryIfNew ?: "General" else null,
+                                        subCategoryIfNew = if (resolvedId == null) draft.subCategoryIfNew else null,
                                         unitName = draft.unitName,
                                         orderedQtyScaled = draft.qtyScaled,
                                         unitCostPaise = draft.unitCostPaise,

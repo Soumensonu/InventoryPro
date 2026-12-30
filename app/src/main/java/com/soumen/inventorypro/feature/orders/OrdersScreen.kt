@@ -134,7 +134,7 @@ fun OrdersScreen(
 
             if (list.isEmpty()) {
                 LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     item {
@@ -142,7 +142,7 @@ fun OrdersScreen(
                             icon = Icons.Default.ShoppingCart,
                             title = if (selectedTab == 0) "No pending orders" else "No completed orders yet",
                             subtitle = if (selectedTab == 0) {
-                                "Create a purchase order with smart low-stock suggestions."
+                                "Create a purchase order with smart low-stock suggestions or scan a supplier bill."
                             } else {
                                 "Confirmed deliveries appear here for easy reference."
                             },
@@ -153,7 +153,8 @@ fun OrdersScreen(
                                     initialPrefillItem = null
                                     showCreateEditDialog = true
                                 }
-                            } else null
+                            } else null,
+                            secondaryActions = if (selectedTab == 0) listOf("Scan Bill OCR" to onOpenBillOcr) else emptyList()
                         )
                     }
                 }
@@ -323,6 +324,7 @@ fun OrdersScreen(
     }
 
     if (showCreateEditDialog) {
+        val categoryEntities by appState.categories.collectAsStateWithLifecycle()
         PlaceEditOrderDialog(
             editingPo = editingPo,
             prefillItem = initialPrefillItem,
@@ -331,6 +333,10 @@ fun OrdersScreen(
             parties = parties,
             categories = config.customCategories,
             units = config.customUnits,
+            allCategoryEntities = categoryEntities,
+            onQuickAddMainCategory = { name -> appState.addMainCategory(name) },
+            onQuickAddSubCategory = { main, sub -> appState.addSubCategoryByMainName(main, sub) },
+            onQuickAddUnit = { name -> appState.addUnit(name) },
             onDismiss = { showCreateEditDialog = false },
             onSave = { supplierName, supplierPartyId, invoiceNo, notes, lines, reportError ->
                 viewModel.saveOrder(

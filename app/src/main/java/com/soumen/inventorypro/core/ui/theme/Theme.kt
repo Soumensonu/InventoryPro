@@ -14,15 +14,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 enum class AppThemeMode(val displayName: String) {
-    LIGHT("Light (Default)"),
-    SOFT_GREEN("Soft Green"),
-    SOFT_PINK("Soft Pink"),
-    DARK_SAGE("Dark / Sage"),
-    AUTO("Auto (Follow System)");
+    SYSTEM("System (Follow Device)"),
+    EMERALD_LIGHT("Emerald Light"),
+    MIDNIGHT_DARK("Midnight Dark"),
+    OCEAN_INDIGO("Ocean Indigo"),
+    WARM_TERRACOTTA("Warm Terracotta"),
+    SOFT_ROSE("Soft Rose");
 
     companion object {
-        fun fromName(name: String): AppThemeMode =
-            entries.firstOrNull { it.name == name } ?: LIGHT
+        fun fromName(name: String): AppThemeMode = when (name) {
+            "AUTO" -> SYSTEM
+            "LIGHT", "SOFT_GREEN" -> EMERALD_LIGHT
+            "DARK_SAGE" -> MIDNIGHT_DARK
+            "SOFT_PINK" -> SOFT_ROSE
+            else -> entries.firstOrNull { it.name == name } ?: SYSTEM
+        }
     }
 }
 
@@ -39,104 +45,152 @@ data class GlassSurfaceTokens(
 val LocalGlassTokens = staticCompositionLocalOf {
     GlassSurfaceTokens(
         isDark = false,
-        cardColor = LightSurface,
+        cardColor = EmeraldSurface,
         cardElevatedColor = Color.White,
-        borderColor = LightGlassBorder,
-        gradientTop = LightGradientTop,
-        gradientBottom = LightGradientBottom
+        borderColor = EmeraldGlassBorder,
+        gradientTop = EmeraldGradientTop,
+        gradientBottom = EmeraldGradientBottom
     )
 }
 
-private val LightScheme = lightColorScheme(
-    primary = LightPrimary,
-    onPrimary = LightOnPrimary,
-    primaryContainer = LightPrimaryContainer,
-    onPrimaryContainer = LightOnPrimaryContainer,
-    secondary = LightSecondary,
-    onSecondary = LightOnSecondary,
-    secondaryContainer = LightSecondaryContainer,
-    onSecondaryContainer = LightOnSecondaryContainer,
-    tertiary = LightTertiary,
-    onTertiary = LightOnTertiary,
-    tertiaryContainer = LightTertiaryContainer,
-    onTertiaryContainer = LightOnTertiaryContainer,
-    background = LightBackground,
-    onBackground = LightOnBackground,
-    surface = LightSurface,
-    onSurface = LightOnSurface,
-    surfaceVariant = LightSurfaceVariant,
-    onSurfaceVariant = LightOnSurfaceVariant,
-    outline = LightOutline,
+private val EmeraldLightScheme = lightColorScheme(
+    primary = EmeraldPrimary,
+    onPrimary = EmeraldOnPrimary,
+    primaryContainer = EmeraldPrimaryContainer,
+    onPrimaryContainer = EmeraldOnPrimaryContainer,
+    secondary = EmeraldSecondary,
+    onSecondary = EmeraldOnSecondary,
+    secondaryContainer = EmeraldSecondaryContainer,
+    onSecondaryContainer = EmeraldOnSecondaryContainer,
+    tertiary = EmeraldTertiary,
+    onTertiary = EmeraldOnTertiary,
+    tertiaryContainer = EmeraldTertiaryContainer,
+    onTertiaryContainer = EmeraldOnTertiaryContainer,
+    background = EmeraldBackground,
+    onBackground = EmeraldOnBackground,
+    surface = EmeraldSurface,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = EmeraldSurface,
+    surfaceContainer = EmeraldSurface,
+    surfaceContainerHigh = EmeraldSurface,
+    surfaceContainerHighest = EmeraldSurfaceVariant,
+    onSurface = EmeraldOnSurface,
+    surfaceVariant = EmeraldSurfaceVariant,
+    onSurfaceVariant = EmeraldOnSurfaceVariant,
+    outline = EmeraldOutline,
     error = SemanticDanger
 )
 
-private val SoftGreenScheme = lightColorScheme(
-    primary = GreenPrimary,
-    onPrimary = GreenOnPrimary,
-    primaryContainer = GreenPrimaryContainer,
-    onPrimaryContainer = GreenOnPrimaryContainer,
-    secondary = GreenSecondary,
-    onSecondary = GreenOnSecondary,
-    secondaryContainer = GreenSecondaryContainer,
-    onSecondaryContainer = GreenOnSecondaryContainer,
-    tertiary = GreenTertiary,
-    onTertiary = GreenOnTertiary,
-    tertiaryContainer = GreenTertiaryContainer,
-    onTertiaryContainer = GreenOnTertiaryContainer,
-    background = GreenBackground,
-    onBackground = GreenOnBackground,
-    surface = GreenSurface,
-    onSurface = GreenOnSurface,
-    surfaceVariant = GreenSurfaceVariant,
-    onSurfaceVariant = GreenOnSurfaceVariant,
-    outline = GreenOutline,
-    error = SemanticDanger
-)
-
-private val SoftPinkScheme = lightColorScheme(
-    primary = PinkPrimary,
-    onPrimary = PinkOnPrimary,
-    primaryContainer = PinkPrimaryContainer,
-    onPrimaryContainer = PinkOnPrimaryContainer,
-    secondary = PinkSecondary,
-    onSecondary = PinkOnSecondary,
-    secondaryContainer = PinkSecondaryContainer,
-    onSecondaryContainer = PinkOnSecondaryContainer,
-    tertiary = PinkTertiary,
-    onTertiary = PinkOnTertiary,
-    tertiaryContainer = PinkTertiaryContainer,
-    onTertiaryContainer = PinkOnTertiaryContainer,
-    background = PinkBackground,
-    onBackground = PinkOnBackground,
-    surface = PinkSurface,
-    onSurface = PinkOnSurface,
-    surfaceVariant = PinkSurfaceVariant,
-    onSurfaceVariant = PinkOnSurfaceVariant,
-    outline = PinkOutline,
-    error = SemanticDanger
-)
-
-private val DarkSageScheme = darkColorScheme(
-    primary = SageDarkPrimary,
-    onPrimary = SageDarkOnPrimary,
-    primaryContainer = SageDarkPrimaryContainer,
-    onPrimaryContainer = SageDarkOnPrimaryContainer,
-    secondary = SageDarkSecondary,
-    onSecondary = SageDarkOnSecondary,
-    secondaryContainer = SageDarkSecondaryContainer,
-    onSecondaryContainer = SageDarkOnSecondaryContainer,
-    tertiary = SageDarkTertiary,
-    onTertiary = SageDarkOnTertiary,
-    tertiaryContainer = SageDarkTertiaryContainer,
-    onTertiaryContainer = SageDarkOnTertiaryContainer,
-    background = SageDarkBackground,
-    onBackground = SageDarkOnBackground,
-    surface = SageDarkSurface,
-    onSurface = SageDarkOnSurface,
-    surfaceVariant = SageDarkSurfaceVariant,
-    onSurfaceVariant = SageDarkOnSurfaceVariant,
-    outline = SageDarkOutline,
+private val MidnightDarkScheme = darkColorScheme(
+    primary = MidnightPrimary,
+    onPrimary = MidnightOnPrimary,
+    primaryContainer = MidnightPrimaryContainer,
+    onPrimaryContainer = MidnightOnPrimaryContainer,
+    secondary = MidnightSecondary,
+    onSecondary = MidnightOnSecondary,
+    secondaryContainer = MidnightSecondaryContainer,
+    onSecondaryContainer = MidnightOnSecondaryContainer,
+    tertiary = MidnightTertiary,
+    onTertiary = MidnightOnTertiary,
+    tertiaryContainer = MidnightTertiaryContainer,
+    onTertiaryContainer = MidnightOnTertiaryContainer,
+    background = MidnightBackground,
+    onBackground = MidnightOnBackground,
+    surface = MidnightSurface,
+    surfaceContainerLowest = MidnightBackground,
+    surfaceContainerLow = MidnightSurface,
+    surfaceContainer = MidnightSurface,
+    surfaceContainerHigh = MidnightSurfaceVariant,
+    surfaceContainerHighest = MidnightSurfaceVariant,
+    onSurface = MidnightOnSurface,
+    surfaceVariant = MidnightSurfaceVariant,
+    onSurfaceVariant = MidnightOnSurfaceVariant,
+    outline = MidnightOutline,
     error = Color(0xFFF87171)
+)
+
+private val OceanIndigoScheme = lightColorScheme(
+    primary = OceanPrimary,
+    onPrimary = OceanOnPrimary,
+    primaryContainer = OceanPrimaryContainer,
+    onPrimaryContainer = OceanOnPrimaryContainer,
+    secondary = OceanSecondary,
+    onSecondary = OceanOnSecondary,
+    secondaryContainer = OceanSecondaryContainer,
+    onSecondaryContainer = OceanOnSecondaryContainer,
+    tertiary = OceanTertiary,
+    onTertiary = OceanOnTertiary,
+    tertiaryContainer = OceanTertiaryContainer,
+    onTertiaryContainer = OceanOnTertiaryContainer,
+    background = OceanBackground,
+    onBackground = OceanOnBackground,
+    surface = OceanSurface,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = OceanSurface,
+    surfaceContainer = OceanSurface,
+    surfaceContainerHigh = OceanSurface,
+    surfaceContainerHighest = OceanSurfaceVariant,
+    onSurface = OceanOnSurface,
+    surfaceVariant = OceanSurfaceVariant,
+    onSurfaceVariant = OceanOnSurfaceVariant,
+    outline = OceanOutline,
+    error = SemanticDanger
+)
+
+private val WarmTerracottaScheme = lightColorScheme(
+    primary = TerracottaPrimary,
+    onPrimary = TerracottaOnPrimary,
+    primaryContainer = TerracottaPrimaryContainer,
+    onPrimaryContainer = TerracottaOnPrimaryContainer,
+    secondary = TerracottaSecondary,
+    onSecondary = TerracottaOnSecondary,
+    secondaryContainer = TerracottaSecondaryContainer,
+    onSecondaryContainer = TerracottaOnSecondaryContainer,
+    tertiary = TerracottaTertiary,
+    onTertiary = TerracottaOnTertiary,
+    tertiaryContainer = TerracottaTertiaryContainer,
+    onTertiaryContainer = TerracottaOnTertiaryContainer,
+    background = TerracottaBackground,
+    onBackground = TerracottaOnBackground,
+    surface = TerracottaSurface,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = TerracottaSurface,
+    surfaceContainer = TerracottaSurface,
+    surfaceContainerHigh = TerracottaSurface,
+    surfaceContainerHighest = TerracottaSurfaceVariant,
+    onSurface = TerracottaOnSurface,
+    surfaceVariant = TerracottaSurfaceVariant,
+    onSurfaceVariant = TerracottaOnSurfaceVariant,
+    outline = TerracottaOutline,
+    error = SemanticDanger
+)
+
+private val SoftRoseScheme = lightColorScheme(
+    primary = RosePrimary,
+    onPrimary = RoseOnPrimary,
+    primaryContainer = RosePrimaryContainer,
+    onPrimaryContainer = RoseOnPrimaryContainer,
+    secondary = RoseSecondary,
+    onSecondary = RoseOnSecondary,
+    secondaryContainer = RoseSecondaryContainer,
+    onSecondaryContainer = RoseOnSecondaryContainer,
+    tertiary = RoseTertiary,
+    onTertiary = RoseOnTertiary,
+    tertiaryContainer = RoseTertiaryContainer,
+    onTertiaryContainer = RoseOnTertiaryContainer,
+    background = RoseBackground,
+    onBackground = RoseOnBackground,
+    surface = RoseSurface,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = RoseSurface,
+    surfaceContainer = RoseSurface,
+    surfaceContainerHigh = RoseSurface,
+    surfaceContainerHighest = RoseSurfaceVariant,
+    onSurface = RoseOnSurface,
+    surfaceVariant = RoseSurfaceVariant,
+    onSurfaceVariant = RoseOnSurfaceVariant,
+    outline = RoseOutline,
+    error = SemanticDanger
 )
 
 private val InventoryShapes = Shapes(
@@ -148,63 +202,72 @@ private val InventoryShapes = Shapes(
 
 @Composable
 fun InventoryProTheme(
-    themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
     val effectiveMode = when (themeMode) {
-        AppThemeMode.AUTO -> if (systemDark) AppThemeMode.DARK_SAGE else AppThemeMode.LIGHT
+        AppThemeMode.SYSTEM -> if (systemDark) AppThemeMode.MIDNIGHT_DARK else AppThemeMode.EMERALD_LIGHT
         else -> themeMode
     }
 
     val colorScheme = when (effectiveMode) {
-        AppThemeMode.LIGHT -> LightScheme
-        AppThemeMode.SOFT_GREEN -> SoftGreenScheme
-        AppThemeMode.SOFT_PINK -> SoftPinkScheme
-        AppThemeMode.DARK_SAGE -> DarkSageScheme
-        AppThemeMode.AUTO -> LightScheme
+        AppThemeMode.EMERALD_LIGHT -> EmeraldLightScheme
+        AppThemeMode.MIDNIGHT_DARK -> MidnightDarkScheme
+        AppThemeMode.OCEAN_INDIGO -> OceanIndigoScheme
+        AppThemeMode.WARM_TERRACOTTA -> WarmTerracottaScheme
+        AppThemeMode.SOFT_ROSE -> SoftRoseScheme
+        AppThemeMode.SYSTEM -> EmeraldLightScheme
     }
 
     val glassTokens = when (effectiveMode) {
-        AppThemeMode.LIGHT -> GlassSurfaceTokens(
+        AppThemeMode.EMERALD_LIGHT -> GlassSurfaceTokens(
             isDark = false,
-            cardColor = LightSurface,
-            cardElevatedColor = Color(0xF7FFFFFF),
-            borderColor = LightGlassBorder,
-            gradientTop = LightGradientTop,
-            gradientBottom = LightGradientBottom
-        )
-        AppThemeMode.SOFT_GREEN -> GlassSurfaceTokens(
-            isDark = false,
-            cardColor = GreenSurface,
-            cardElevatedColor = Color(0xF5FBFEFB),
-            borderColor = GreenGlassBorder,
-            gradientTop = GreenGradientTop,
-            gradientBottom = GreenGradientBottom
-        )
-        AppThemeMode.SOFT_PINK -> GlassSurfaceTokens(
-            isDark = false,
-            cardColor = PinkSurface,
-            cardElevatedColor = Color(0xF5FFFBFC),
-            borderColor = PinkGlassBorder,
-            gradientTop = PinkGradientTop,
-            gradientBottom = PinkGradientBottom
-        )
-        AppThemeMode.DARK_SAGE -> GlassSurfaceTokens(
-            isDark = true,
-            cardColor = SageDarkSurface,
-            cardElevatedColor = Color(0xE61C2B25),
-            borderColor = SageDarkGlassBorder,
-            gradientTop = SageDarkGradientTop,
-            gradientBottom = SageDarkGradientBottom
-        )
-        AppThemeMode.AUTO -> GlassSurfaceTokens(
-            isDark = false,
-            cardColor = LightSurface,
+            cardColor = EmeraldSurface,
             cardElevatedColor = Color.White,
-            borderColor = LightGlassBorder,
-            gradientTop = LightGradientTop,
-            gradientBottom = LightGradientBottom
+            borderColor = EmeraldGlassBorder,
+            gradientTop = EmeraldGradientTop,
+            gradientBottom = EmeraldGradientBottom
+        )
+        AppThemeMode.MIDNIGHT_DARK -> GlassSurfaceTokens(
+            isDark = true,
+            cardColor = MidnightSurface,
+            cardElevatedColor = Color(0xFF18243E),
+            borderColor = MidnightGlassBorder,
+            gradientTop = MidnightGradientTop,
+            gradientBottom = MidnightGradientBottom
+        )
+        AppThemeMode.OCEAN_INDIGO -> GlassSurfaceTokens(
+            isDark = false,
+            cardColor = OceanSurface,
+            cardElevatedColor = Color.White,
+            borderColor = OceanGlassBorder,
+            gradientTop = OceanGradientTop,
+            gradientBottom = OceanGradientBottom
+        )
+        AppThemeMode.WARM_TERRACOTTA -> GlassSurfaceTokens(
+            isDark = false,
+            cardColor = TerracottaSurface,
+            cardElevatedColor = Color.White,
+            borderColor = TerracottaGlassBorder,
+            gradientTop = TerracottaGradientTop,
+            gradientBottom = TerracottaGradientBottom
+        )
+        AppThemeMode.SOFT_ROSE -> GlassSurfaceTokens(
+            isDark = false,
+            cardColor = RoseSurface,
+            cardElevatedColor = Color.White,
+            borderColor = RoseGlassBorder,
+            gradientTop = RoseGradientTop,
+            gradientBottom = RoseGradientBottom
+        )
+        AppThemeMode.SYSTEM -> GlassSurfaceTokens(
+            isDark = false,
+            cardColor = EmeraldSurface,
+            cardElevatedColor = Color.White,
+            borderColor = EmeraldGlassBorder,
+            gradientTop = EmeraldGradientTop,
+            gradientBottom = EmeraldGradientBottom
         )
     }
 

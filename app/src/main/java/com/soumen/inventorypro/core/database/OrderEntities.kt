@@ -4,6 +4,8 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.soumen.inventorypro.core.model.MrPriority
+import com.soumen.inventorypro.core.model.MrStatus
 import com.soumen.inventorypro.core.model.OrderStatus
 import com.soumen.inventorypro.core.model.PaymentMode
 
@@ -56,9 +58,12 @@ data class PurchaseOrderItemEntity(
     val itemId: Long? = null,
     val itemName: String,
     val categoryIfNew: String? = null,
+    val subCategoryIfNew: String? = null,
     val unitName: String = "pcs",
     val orderedQtyScaled: Long,
     val receivedQtyScaled: Long = 0L,
+    val isCancelledRemaining: Boolean = false,
+    val isExtraItem: Boolean = false,
     val unitCostPaise: Long,
     val gstPercentScaled: Long = 0L,
     val lineTotalPaise: Long = 0L,
@@ -127,4 +132,64 @@ data class OutboundLineItemEntity(
     val lineCostPaise: Long = 0L,
     val batchId: Long? = null,
     val serialId: Long? = null
+)
+
+@Entity(
+    tableName = "material_requisitions",
+    foreignKeys = [
+        ForeignKey(
+            entity = StoreEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["storeId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["storeId"]),
+        Index(value = ["status"]),
+        Index(value = ["mrNumber"])
+    ]
+)
+data class MaterialRequisitionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val storeId: Long,
+    val mrNumber: String,
+    val department: String = "",
+    val requestedBy: String = "",
+    val neededByDate: Long? = null,
+    val priority: MrPriority = MrPriority.NORMAL,
+    val status: MrStatus = MrStatus.DRAFT,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val approvedAt: Long? = null
+)
+
+@Entity(
+    tableName = "material_requisition_items",
+    foreignKeys = [
+        ForeignKey(
+            entity = MaterialRequisitionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["mrId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["mrId"]),
+        Index(value = ["itemId"]),
+        Index(value = ["preferredVendorId"])
+    ]
+)
+data class MaterialRequisitionItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val mrId: Long,
+    val itemId: Long? = null,
+    val itemName: String,
+    val mainCategory: String = "",
+    val subCategory: String = "",
+    val unitName: String = "pcs",
+    val requestedQtyScaled: Long,
+    val preferredVendorId: Long? = null,
+    val estimatedUnitCostPaise: Long = 0L,
+    val createdPoId: Long? = null
 )

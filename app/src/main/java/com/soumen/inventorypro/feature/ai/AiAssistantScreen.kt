@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -74,6 +75,7 @@ import com.soumen.inventorypro.core.model.WorkspaceMode
 import com.soumen.inventorypro.core.model.formatRupees
 import com.soumen.inventorypro.core.security.SecureSecretsStore
 import com.soumen.inventorypro.core.state.AppStateViewModel
+import com.soumen.inventorypro.core.ui.components.AppDropdownField
 import com.soumen.inventorypro.core.ui.components.GlassCard
 import com.soumen.inventorypro.core.ui.components.ProtectedModalDialog
 import com.soumen.inventorypro.core.ui.components.StatusBadge
@@ -470,62 +472,95 @@ fun GeminiApiKeyDialog(
 ) {
     val scope = rememberCoroutineScope()
     val service = remember { GeminiAiService() }
+    val initialModel = remember { secretsStore.getGeminiModel() }
     var keyInput by remember { mutableStateOf(secretsStore.getGeminiApiKey()) }
+    var selectedModel by remember { mutableStateOf(initialModel) }
+    var modelOptions by remember {
+        mutableStateOf(
+            buildList {
+                addAll(GeminiAiService.RECOMMENDED_MODELS)
+                if (initialModel !in this) add(0, initialModel)
+            }
+        )
+    }
     var testing by remember { mutableStateOf(false) }
+    var refreshingModels by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
+    var modelsHint by remember { mutableStateOf<String?>(null) }
 
     ProtectedModalDialog(
         title = "Gemini AI Configuration",
         subtitle = "Stored encrypted with Android Keystore",
         onDismiss = onDismiss,
         footer = {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (secretsStore.hasGeminiApiKey()) {
-                    TextButton(onClick = {
-                        secretsStore.clearGeminiApiKey()
-                        keyInput = ""
-                        statusText = "Key cleared."
-                        onMessage("Gemini API key cleared.")
-                    }) {
-                        Text("Clear", color = SemanticDanger)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    if (secretsStore.hasGeminiApiKey()) {
+                        TextButton(onClick = {
+                            secretsStore.clearGeminiApiKey()
+                            keyInput = ""
+                            statusText = "Key cleared."
+                            onMessage("Gemini API key cleared.")
+                        }) {
+                            Text("Clear", color = SemanticDanger)
+                        }
                     }
                 }
-                TextButton(onClick = onDismiss) { Text("Close") }
-                Spacer(Modifier.width(6.dp))
-                OutlinedButton(
-                    onClick = {
-                        val trimmed = keyInput.trim()
-                        if (trimmed.isEmpty()) {
-                            statusText = "Enter an API key first."
-                            return@OutlinedButton
-                        }
-                        testing = true
-                        statusText = null
-                        scope.launch {
-                            service.testApiKey(trimmed)
-                                .onSuccess { msg -> statusText = "Success: $msg" }
-                                .onFailure { err -> statusText = "Failed: ${err.message}" }
-                            testing = false
-                        }
-                    },
-                    enabled = !testing
-                ) {
-                    Text(if (testing) "Testing…" else "Test")
-                }
-                Spacer(Modifier.width(6.dp))
-                Button(onClick = {
-                    secretsStore.setGeminiApiKey(keyInput)
-                    onMessage(if (keyInput.isBlank()) "Gemini key removed" else "Gemini API key saved securely")
-                    onDismiss()
-                }) {
-                    Text("Save")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss) { Text("Close") }
+                    Spacer(Modifier.width(4.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val trimmed = keyInput.trim()
+                            if (trimmed.isEmpty()) {
+                                statusText = "Enter an API key first."
+                                return@OutlinedButton
+                            }
+                            testing = true
+                            statusText = null
+                            val modelToTest = selectedModel
+                            scope.launch {
+                                service.testApiKey(trimmed, modelOverride = modelToTest)
+                                    .onSuccess { msg -> statusText = "Success: $msg" }
+                                    .onFailure { err -> statusText = "Failed ($modelToTest): ${err.message}" }
+                                testing = false
+                            }
+                        },
+                        enabled = !testing && !refreshingModels
+                    ) {
+                        Text(if (testing) "Testing…" else "Test")
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Button(
+                        onClick = {
+                            secretsStore.setGeminiApiKey(keyInput)
+                            secretsStore.setGeminiModel(selectedModel)
+                            onMessage(
+                                if (keyInput.isBlank()) {
+                                    "Saved model ($selectedModel); Gemini key removed"
+                                } else {
+                                    "Saved Gemini API key & model ($selectedModel)"
+                                }
+                            )
+                            onDismiss()
+                        },
+                        modifier = Modifier.testTag("gemini_save_button")
+                    ) {
+                        Text("Save")
+                    }
                 }
             }
         }
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = "Your key stays on this device inside hardware-backed Android Keystore encryption and is sent only in the x-goog-api-key request header.",
@@ -540,6 +575,80 @@ fun GeminiApiKeyDialog(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("gemini_api_key_input")
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                AppDropdownField(
+                    label = "Gemini Model",
+                    selectedText = selectedModel,
+                    options = modelOptions,
+                    onOptionSelected = { modelId ->
+                        selectedModel = modelId
+                        statusText = null
+                    },
+                    modifier = Modifier.weight(1f).testTag("gemini_model_dropdown")
+                )
+                IconButton(
+                    onClick = {
+                        val trimmed = keyInput.trim()
+                        if (trimmed.isEmpty()) {
+                            modelsHint = "Enter an API key first to refresh models."
+                            return@IconButton
+                        }
+                        refreshingModels = true
+                        modelsHint = null
+                        scope.launch {
+                            service.listModels(trimmed)
+                                .onSuccess { fetched ->
+                                    if (fetched.isEmpty()) {
+                                        modelsHint = "No generateContent models returned. Showing recommended options."
+                                    } else {
+                                        val merged = buildList {
+                                            addAll(fetched)
+                                            GeminiAiService.RECOMMENDED_MODELS.forEach { rec ->
+                                                if (rec !in this) add(rec)
+                                            }
+                                            if (selectedModel !in this) add(0, selectedModel)
+                                        }
+                                        modelOptions = merged
+                                        if (selectedModel !in merged) {
+                                            selectedModel = merged.first()
+                                        }
+                                        modelsHint = "Loaded ${fetched.size} available models."
+                                    }
+                                }
+                                .onFailure { err ->
+                                    modelsHint = "Could not refresh models: ${err.message}"
+                                }
+                            refreshingModels = false
+                        }
+                    },
+                    enabled = !refreshingModels && !testing,
+                    modifier = Modifier.testTag("gemini_refresh_models_button")
+                ) {
+                    if (refreshingModels) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Refresh Models",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+            modelsHint?.let { hint ->
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (hint.startsWith("Loaded")) SemanticPositive else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             statusText?.let {
                 Text(
                     text = it,

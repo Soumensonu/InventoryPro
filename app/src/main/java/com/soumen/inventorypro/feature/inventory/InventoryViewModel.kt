@@ -3,6 +3,7 @@ package com.soumen.inventorypro.feature.inventory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.soumen.inventorypro.core.database.CategoryEntity
 import com.soumen.inventorypro.core.database.InventoryDao
 import com.soumen.inventorypro.core.database.ItemEntity
 import com.soumen.inventorypro.core.database.LedgerEngine
@@ -13,13 +14,13 @@ import com.soumen.inventorypro.core.model.CostingMethod
 import com.soumen.inventorypro.core.model.LedgerType
 import com.soumen.inventorypro.core.model.Precision
 import com.soumen.inventorypro.core.state.AppStateViewModel
+import com.soumen.inventorypro.core.util.CategoryHierarchyHelper
 import com.soumen.inventorypro.core.util.FuzzySearch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -42,9 +43,11 @@ data class InventoryUiState(
     val filteredItems: List<ItemEntity> = emptyList(),
     val expiringItemIds: Set<Long> = emptySet(),
     val categories: List<String> = emptyList(),
+    val subCategories: List<String> = emptyList(),
     val searchQuery: String = "",
     val selectedChip: StockFilterChip = StockFilterChip.ALL,
     val selectedCategory: String? = null,
+    val selectedSubCategory: String? = null,
     val isRefreshing: Boolean = false
 )
 
@@ -58,67 +61,89 @@ class InventoryViewModel(
     private val _searchQuery = MutableStateFlow("")
     private val _selectedChip = MutableStateFlow(StockFilterChip.ALL)
     private val _selectedCategory = MutableStateFlow<String?>(null)
+    private val _selectedSubCategory = MutableStateFlow<String?>(null)
     private val _isRefreshing = MutableStateFlow(false)
 
     val activeItemLedger = MutableStateFlow<List<StockLedgerEntity>>(emptyList())
     val activeItemDetails = MutableStateFlow(ItemDetailsSnapshot())
 
+    private data class StoreSnapshot(
+        val items: List<ItemEntity> = emptyList(),
+        val expiringIds: Set<Long> = emptySet(),
+        val categoryEntities: List<CategoryEntity> = emptyList()
+    )
+
     val uiState: StateFlow<InventoryUiState> = appState.activeStore
         .flatMapLatest { store ->
             if (store == null) {
-                flowOf(emptyList<ItemEntity>() to emptySet<Long>())
+                flowOf(StoreSnapshot())
             } else {
                 val cutoff = System.currentTimeMillis() + 30L * 24L * 60L * 60L * 1000L
                 combine(
                     dao.observeItems(store.id),
-                    dao.observeExpiringBatches(store.id, cutoff)
-                ) { items, batches ->
-                    items to batches.map { it.itemId }.toSet()
+                    dao.observeExpiringBatches(store.id, cutoff),
+                    dao.observeCategoriesForStore(store.id)
+                ) { items, batches, catEntities ->
+                    StoreSnapshot(
+                        items = items,
+                        expiringIds = batches.map { it.itemId }.toSet(),
+                        categoryEntities = catEntities
+                    )
                 }
             }
         }
-        .combine(_searchQuery) { pair, query -> Triple(pair.first, pair.second, query) }
-        .combine(_selectedChip) { triple, chip -> Pair(triple, chip) }
-        .combine(_selectedCategory) { quad, category -> Triple(quad.first, quad.second, category) }
+        .combine(_searchQuery) { snap, query -> snap to query }
+        .combine(_selectedChip) { pair, chip -> Triple(pair.first, pair.second, chip) }
+        .combine(_selectedCategory) { triple, category -> Pair(triple, category) }
+        .combine(_selectedSubCategory) { pair, subCategory -> Triple(pair.first, pair.second, subCategory) }
         .combine(_isRefreshing) { data, refreshing ->
-            val items = data.first.first
-            val expiringIds = data.first.second
-            val query = data.first.third
-            val chip = data.second
-            val category = data.third
+            val snap = data.first.first
+            val query = data.first.second
+            val chip = data.first.third
+            val category = data.second
+            val subCategory = data.third
 
-            val discoveredCategories = (appState.config.value.customCategories + items.map { it.category })
+            val dbMainNames = CategoryHierarchyHelper.mainCategories(snap.categoryEntities).map { it.name }
+            val discoveredCategories = (dbMainNames + appState.config.value.customCategories + snap.items.map { it.category })
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinctBy { it.lowercase() }
 
-            val filtered = items
-                .filter { item ->
-                    when (chip) {
-                        StockFilterChip.ALL -> true
-                        StockFilterChip.LOW_STOCK -> item.cachedQtyScaled <= item.minQtyScaled
-                        StockFilterChip.EXPIRING_SOON -> item.id in expiringIds
-                    }
+            val discoveredSubCategories = if (category != null) {
+                val fromDb = CategoryHierarchyHelper.subCategoriesForMainName(snap.categoryEntities, category).map { it.name }
+                val fromItems = snap.items
+                    .filter { it.category.equals(category, ignoreCase = true) && it.subCategory.isNotBlank() }
+                    .map { it.subCategory }
+                (fromDb + fromItems).distinctBy { it.lowercase() }
+            } else emptyList()
+
+            val byChip = snap.items.filter { item ->
+                when (chip) {
+                    StockFilterChip.ALL -> true
+                    StockFilterChip.LOW_STOCK -> item.cachedQtyScaled <= item.minQtyScaled
+                    StockFilterChip.EXPIRING_SOON -> item.id in snap.expiringIds
                 }
+            }
+            val byHierarchy = CategoryHierarchyHelper.filterItemsByHierarchy(byChip, category, subCategory)
+            val filtered = byHierarchy
                 .filter { item ->
-                    category == null || item.category.equals(category, ignoreCase = true)
-                }
-                .filter { item ->
-                    FuzzySearch.matches(query, item.name, item.sku, item.barcode, item.category)
+                    FuzzySearch.matches(query, item.name, item.sku, item.barcode, item.category, item.subCategory)
                 }
                 .let { list ->
                     if (query.isBlank()) list
-                    else list.sortedBy { FuzzySearch.score(query, it.name, it.sku, it.barcode, it.category) }
+                    else list.sortedBy { FuzzySearch.score(query, it.name, it.sku, it.barcode, "${it.category} ${it.subCategory}") }
                 }
 
             InventoryUiState(
-                allItems = items,
+                allItems = snap.items,
                 filteredItems = filtered,
-                expiringItemIds = expiringIds,
+                expiringItemIds = snap.expiringIds,
                 categories = discoveredCategories,
+                subCategories = discoveredSubCategories,
                 searchQuery = query,
                 selectedChip = chip,
                 selectedCategory = category,
+                selectedSubCategory = subCategory,
                 isRefreshing = refreshing
             )
         }
@@ -132,14 +157,21 @@ class InventoryViewModel(
         _selectedChip.value = chip
         if (chip != StockFilterChip.ALL) {
             _selectedCategory.value = null
+            _selectedSubCategory.value = null
         }
     }
 
     fun selectCategory(category: String?) {
-        _selectedCategory.value = if (_selectedCategory.value == category) null else category
-        if (_selectedCategory.value != null) {
+        val next = if (_selectedCategory.value == category) null else category
+        _selectedCategory.value = next
+        _selectedSubCategory.value = null
+        if (next != null) {
             _selectedChip.value = StockFilterChip.ALL
         }
+    }
+
+    fun selectSubCategory(subCategory: String?) {
+        _selectedSubCategory.value = if (_selectedSubCategory.value == subCategory) null else subCategory
     }
 
     fun refresh() {
@@ -168,6 +200,7 @@ class InventoryViewModel(
         sku: String,
         barcode: String,
         category: String,
+        subCategory: String = "",
         baseUnit: String,
         description: String,
         openingOrCurrentQtyScaled: Long,
@@ -180,6 +213,7 @@ class InventoryViewModel(
         trackBatches: Boolean,
         trackSerials: Boolean,
         isQuickUse: Boolean,
+        preferredVendorId: Long? = null,
         onResult: (Boolean, String) -> Unit
     ) {
         val storeId = appState.activeStore.value?.id ?: run {
@@ -188,12 +222,12 @@ class InventoryViewModel(
         }
         val cleanName = name.trim()
         val cleanCategory = category.trim().ifEmpty { "General" }
+        val cleanSub = subCategory.trim()
         if (cleanName.isEmpty()) {
             onResult(false, "Item name is required.")
             return
         }
 
-        // Duplicate name-in-category check
         val duplicate = uiState.value.allItems.any { item ->
             item.id != existing?.id &&
                 item.name.equals(cleanName, ignoreCase = true) &&
@@ -214,6 +248,7 @@ class InventoryViewModel(
                             sku = sku.trim(),
                             barcode = barcode.trim(),
                             category = cleanCategory,
+                            subCategory = cleanSub,
                             baseUnit = baseUnit.trim().ifEmpty { "pcs" },
                             description = description.trim(),
                             cachedQtyScaled = 0L,
@@ -225,7 +260,8 @@ class InventoryViewModel(
                             costingMethod = costingMethod,
                             trackBatches = trackBatches,
                             trackSerials = trackSerials,
-                            isQuickUse = isQuickUse
+                            isQuickUse = isQuickUse,
+                            preferredVendorId = preferredVendorId
                         )
                     )
                     if (openingOrCurrentQtyScaled > 0L) {
@@ -249,6 +285,7 @@ class InventoryViewModel(
                             sku = sku.trim(),
                             barcode = barcode.trim(),
                             category = cleanCategory,
+                            subCategory = cleanSub,
                             baseUnit = baseUnit.trim().ifEmpty { "pcs" },
                             description = description.trim(),
                             minQtyScaled = minQtyScaled.coerceAtLeast(0L),
@@ -259,7 +296,8 @@ class InventoryViewModel(
                             costingMethod = costingMethod,
                             trackBatches = trackBatches,
                             trackSerials = trackSerials,
-                            isQuickUse = isQuickUse
+                            isQuickUse = isQuickUse,
+                            preferredVendorId = preferredVendorId
                         )
                     )
                     "Updated \"$cleanName\""

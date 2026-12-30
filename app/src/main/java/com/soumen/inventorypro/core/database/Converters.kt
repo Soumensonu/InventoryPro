@@ -4,6 +4,8 @@ import androidx.room.TypeConverter
 import com.soumen.inventorypro.core.model.ApprovalStatus
 import com.soumen.inventorypro.core.model.CostingMethod
 import com.soumen.inventorypro.core.model.LedgerType
+import com.soumen.inventorypro.core.model.MrPriority
+import com.soumen.inventorypro.core.model.MrStatus
 import com.soumen.inventorypro.core.model.OrderStatus
 import com.soumen.inventorypro.core.model.PartyType
 import com.soumen.inventorypro.core.model.PaymentMode
@@ -59,6 +61,20 @@ class Converters {
     @TypeConverter
     fun toPaymentMode(value: String): PaymentMode =
         enumValueOfOrDefault(value, PaymentMode.CASH)
+
+    @TypeConverter
+    fun fromMrStatus(value: MrStatus): String = value.name
+
+    @TypeConverter
+    fun toMrStatus(value: String): MrStatus =
+        enumValueOfOrDefault(value, MrStatus.DRAFT)
+
+    @TypeConverter
+    fun fromMrPriority(value: MrPriority): String = value.name
+
+    @TypeConverter
+    fun toMrPriority(value: String): MrPriority =
+        enumValueOfOrDefault(value, MrPriority.NORMAL)
 
     private inline fun <reified T : Enum<T>> enumValueOfOrDefault(name: String, default: T): T =
         try {

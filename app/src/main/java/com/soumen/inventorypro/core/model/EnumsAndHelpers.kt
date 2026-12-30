@@ -65,6 +65,24 @@ enum class PaymentMode {
     INTERNAL_ISSUE
 }
 
+@Serializable
+enum class MrStatus {
+    DRAFT,
+    PENDING_APPROVAL,
+    APPROVED,
+    ORDERED,
+    PARTIAL,
+    COMPLETED
+}
+
+@Serializable
+enum class MrPriority {
+    LOW,
+    NORMAL,
+    HIGH,
+    URGENT
+}
+
 /**
  * Exact fixed-point scaling constants and BigDecimal conversion/formatting helpers.
  *

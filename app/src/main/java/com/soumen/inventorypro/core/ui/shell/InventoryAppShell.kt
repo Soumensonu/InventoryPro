@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -26,9 +27,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.EventBusy
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Straighten
@@ -97,6 +101,8 @@ import com.soumen.inventorypro.core.security.SecureSecretsStore
 import com.soumen.inventorypro.core.state.AppRoute
 import com.soumen.inventorypro.core.state.AppStateViewModel
 import com.soumen.inventorypro.core.ui.components.GlassBackdrop
+import com.soumen.inventorypro.core.ui.components.ProtectedConfirmDialog
+import com.soumen.inventorypro.core.ui.components.QuickCalculatorDialog
 import com.soumen.inventorypro.core.ui.theme.AppThemeMode
 import com.soumen.inventorypro.core.ui.theme.InventoryProTheme
 import com.soumen.inventorypro.core.ui.theme.LocalGlassTokens
@@ -114,19 +120,24 @@ import com.soumen.inventorypro.feature.dashboard.DashboardScreen
 import com.soumen.inventorypro.feature.dashboard.DashboardViewModel
 import com.soumen.inventorypro.feature.inventory.InventoryScreen
 import com.soumen.inventorypro.feature.inventory.InventoryViewModel
+import com.soumen.inventorypro.feature.mr.MaterialRequisitionScreen
+import com.soumen.inventorypro.feature.mr.MaterialRequisitionViewModel
 import com.soumen.inventorypro.feature.orders.OrdersScreen
 import com.soumen.inventorypro.feature.orders.OrdersViewModel
 import com.soumen.inventorypro.feature.outbound.OutboundScreen
 import com.soumen.inventorypro.feature.outbound.OutboundViewModel
 import com.soumen.inventorypro.feature.reports.ReportsScreen
+import com.soumen.inventorypro.feature.search.GlobalSearchDialog
 import com.soumen.inventorypro.feature.settings.AppSettingsScreen
 import com.soumen.inventorypro.feature.settings.BackupRestoreScreen
 import com.soumen.inventorypro.feature.settings.CompanyProfileScreen
 import com.soumen.inventorypro.feature.settings.LanguageSelectorDialog
+import com.soumen.inventorypro.feature.settings.ManageCategoriesScreen
 import com.soumen.inventorypro.feature.settings.ManageListScreen
 import com.soumen.inventorypro.feature.settings.OtaUpdateScreen
 import com.soumen.inventorypro.feature.settings.PartiesScreen
 import com.soumen.inventorypro.feature.settings.UsagePurposesScreen
+import com.soumen.inventorypro.feature.settings.VendorProfileScreen
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,13 +163,19 @@ fun InventoryAppShell(appState: AppStateViewModel) {
     val batchesVm: BatchesViewModel = viewModel(factory = BatchesViewModel.Factory(appState))
     val auditVm: AuditViewModel = viewModel(factory = AuditViewModel.Factory(appState))
     val approvalsVm: ApprovalsViewModel = viewModel(factory = ApprovalsViewModel.Factory(appState))
+    val mrVm: MaterialRequisitionViewModel = viewModel(factory = MaterialRequisitionViewModel.Factory(appState))
     val aiVm: AiAssistantViewModel = viewModel(factory = AiAssistantViewModel.Factory(appState, secretsStore))
+    val aiUiState by aiVm.uiState.collectAsStateWithLifecycle()
+    val selectedVendorId by appState.selectedVendorId.collectAsStateWithLifecycle()
 
     var currentRoute by remember { mutableStateOf(AppRoute.DASHBOARD) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }
     var showBillOcrDialog by remember { mutableStateOf(false) }
     var showAiKeyDialog by remember { mutableStateOf(false) }
+    var showGlobalSearch by remember { mutableStateOf(false) }
+    var showCalculator by remember { mutableStateOf(false) }
+    var showExitConfirm by remember { mutableStateOf(false) }
     var openAddItemSignal by remember { mutableIntStateOf(0) }
     var reorderPrefillItem by remember { mutableStateOf<ItemEntity?>(null) }
 
@@ -173,8 +190,22 @@ fun InventoryAppShell(appState: AppStateViewModel) {
         AppRoute.ORDERS
     )
 
-    BackHandler(enabled = !isPrimaryTab) {
-        currentRoute = AppRoute.DASHBOARD
+    // Hierarchical Back Button Prevention:
+    // 1. Close open modal/dialog -> 2. Close drawer -> 3. Navigate Home -> 4. Exit confirmation
+    BackHandler {
+        when {
+            showExitConfirm -> showExitConfirm = false
+            showGlobalSearch -> showGlobalSearch = false
+            showCalculator -> showCalculator = false
+            showLanguageDialog -> showLanguageDialog = false
+            showScannerDialog -> showScannerDialog = false
+            showBillOcrDialog -> showBillOcrDialog = false
+            showAiKeyDialog -> showAiKeyDialog = false
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            currentRoute == AppRoute.VENDOR_PROFILE -> currentRoute = AppRoute.PARTIES
+            currentRoute != AppRoute.DASHBOARD -> currentRoute = AppRoute.DASHBOARD
+            else -> showExitConfirm = true
+        }
     }
 
     LaunchedEffect(snackbarMessage) {
@@ -189,6 +220,8 @@ fun InventoryAppShell(appState: AppStateViewModel) {
         AppRoute.INVENTORY -> strings.navStock
         AppRoute.OUTBOUND -> if (activeStore?.mode == WorkspaceMode.COMMERCIAL) strings.navPos else strings.navOutbound
         AppRoute.ORDERS -> strings.navOrders
+        AppRoute.MATERIAL_REQUISITIONS -> "Material Requisitions"
+        AppRoute.VENDOR_PROFILE -> "Vendor Profile"
         AppRoute.SETTINGS -> strings.drawerSettings
         AppRoute.COMPANY_PROFILE -> strings.drawerCompanyProfile
         AppRoute.MANAGE_CATEGORIES -> strings.drawerCategories
@@ -219,8 +252,10 @@ fun InventoryAppShell(appState: AppStateViewModel) {
                         Column(
                             modifier = Modifier
                                 .fillMaxHeight()
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
                                 .verticalScroll(rememberScrollState())
-                                .padding(bottom = 24.dp)
+                                .padding(bottom = 28.dp)
                         ) {
                             // Drawer Header with Store Switcher & Dual-Mode Switcher pill
                             Column(
@@ -322,6 +357,9 @@ fun InventoryAppShell(appState: AppStateViewModel) {
                             HorizontalDivider()
                             Spacer(Modifier.height(6.dp))
 
+                            DrawerItem("Material Requisitions", Icons.Default.Assignment, currentRoute == AppRoute.MATERIAL_REQUISITIONS) {
+                                currentRoute = AppRoute.MATERIAL_REQUISITIONS; scope.launch { drawerState.close() }
+                            }
                             DrawerItem(strings.drawerReports, Icons.Default.Analytics, currentRoute == AppRoute.REPORTS) {
                                 currentRoute = AppRoute.REPORTS; scope.launch { drawerState.close() }
                             }
@@ -334,7 +372,7 @@ fun InventoryAppShell(appState: AppStateViewModel) {
                             DrawerItem(strings.drawerUnits, Icons.Default.Straighten, currentRoute == AppRoute.MANAGE_UNITS) {
                                 currentRoute = AppRoute.MANAGE_UNITS; scope.launch { drawerState.close() }
                             }
-                            DrawerItem(strings.drawerParties, Icons.Default.People, currentRoute == AppRoute.PARTIES) {
+                            DrawerItem(strings.drawerParties, Icons.Default.People, currentRoute == AppRoute.PARTIES || currentRoute == AppRoute.VENDOR_PROFILE) {
                                 currentRoute = AppRoute.PARTIES; scope.launch { drawerState.close() }
                             }
                             DrawerItem(strings.drawerPurposes, Icons.Default.Label, currentRoute == AppRoute.USAGE_PURPOSES) {
@@ -357,6 +395,49 @@ fun InventoryAppShell(appState: AppStateViewModel) {
                                 currentRoute = AppRoute.BACKUP_RESTORE; scope.launch { drawerState.close() }
                             }
                             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            // Quick 6-Theme Swatch Row
+                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                Text(
+                                    text = "Theme: ${themeMode.displayName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    AppThemeMode.entries.forEach { mode ->
+                                        val swatch = when (mode) {
+                                            AppThemeMode.SYSTEM -> MaterialTheme.colorScheme.outline
+                                            AppThemeMode.EMERALD_LIGHT -> Color(0xFF0F766E)
+                                            AppThemeMode.MIDNIGHT_DARK -> Color(0xFF0F172A)
+                                            AppThemeMode.OCEAN_INDIGO -> Color(0xFF3730A3)
+                                            AppThemeMode.WARM_TERRACOTTA -> Color(0xFFB45309)
+                                            AppThemeMode.SOFT_ROSE -> Color(0xFFBE185D)
+                                        }
+                                        val selected = themeMode == mode
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .clickable { appState.setThemeMode(mode) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = swatch,
+                                                border = if (selected) {
+                                                    BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface)
+                                                } else {
+                                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                                                },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {}
+                                        }
+                                    }
+                                }
+                            }
                             DrawerItem(
                                 label = "${strings.drawerLanguage} (${language.nativeName})",
                                 icon = Icons.Default.Language,
@@ -396,17 +477,22 @@ fun InventoryAppShell(appState: AppStateViewModel) {
                                             Icon(Icons.Default.Menu, contentDescription = "Open menu")
                                         }
                                     } else {
-                                        IconButton(onClick = { currentRoute = AppRoute.DASHBOARD }) {
+                                        IconButton(onClick = {
+                                            currentRoute = if (currentRoute == AppRoute.VENDOR_PROFILE) AppRoute.PARTIES else AppRoute.DASHBOARD
+                                        }) {
                                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                                         }
                                     }
                                 },
                                 actions = {
+                                    IconButton(onClick = { showGlobalSearch = true }) {
+                                        Icon(Icons.Default.Search, contentDescription = "Global Search")
+                                    }
+                                    IconButton(onClick = { showCalculator = true }) {
+                                        Icon(Icons.Default.Calculate, contentDescription = "Quick Calculator")
+                                    }
                                     IconButton(onClick = { currentRoute = AppRoute.AI_ASSISTANT }) {
                                         Icon(Icons.Default.AutoAwesome, contentDescription = strings.drawerAiAssistant)
-                                    }
-                                    IconButton(onClick = { showLanguageDialog = true }) {
-                                        Icon(Icons.Default.Language, contentDescription = strings.drawerLanguage)
                                     }
                                 },
                                 colors = TopAppBarDefaults.topAppBarColors(
@@ -446,7 +532,9 @@ fun InventoryAppShell(appState: AppStateViewModel) {
                                     onReorderItem = { item ->
                                         reorderPrefillItem = item
                                         currentRoute = AppRoute.ORDERS
-                                    }
+                                    },
+                                    onOpenCategories = { currentRoute = AppRoute.MANAGE_CATEGORIES },
+                                    onOpenBillOcr = { showBillOcrDialog = true }
                                 )
                                 AppRoute.OUTBOUND -> OutboundScreen(
                                     viewModel = outboundVm,
@@ -459,20 +547,19 @@ fun InventoryAppShell(appState: AppStateViewModel) {
                                     onPrefillConsumed = { reorderPrefillItem = null },
                                     onOpenBillOcr = { showBillOcrDialog = true }
                                 )
+                                AppRoute.MATERIAL_REQUISITIONS -> MaterialRequisitionScreen(
+                                    appState = appState,
+                                    viewModel = mrVm,
+                                    onOpenOrders = { currentRoute = AppRoute.ORDERS }
+                                )
                                 AppRoute.SETTINGS -> AppSettingsScreen(
                                     appState = appState,
                                     onOpenLanguagePicker = { showLanguageDialog = true },
-                                    onOpenAiKeyConfig = { showAiKeyDialog = true }
+                                    onOpenAiKeyConfig = { showAiKeyDialog = true },
+                                    activeAiModel = aiUiState.activeModel
                                 )
                                 AppRoute.COMPANY_PROFILE -> CompanyProfileScreen(appState = appState)
-                                AppRoute.MANAGE_CATEGORIES -> ManageListScreen(
-                                    title = "Category",
-                                    items = config.customCategories,
-                                    onAdd = appState::addCategory,
-                                    onRename = appState::renameCategory,
-                                    onDelete = appState::deleteCategory,
-                                    onMove = appState::moveCategory
-                                )
+                                AppRoute.MANAGE_CATEGORIES -> ManageCategoriesScreen(appState = appState)
                                 AppRoute.MANAGE_UNITS -> ManageListScreen(
                                     title = "Unit",
                                     items = config.customUnits,
@@ -481,7 +568,18 @@ fun InventoryAppShell(appState: AppStateViewModel) {
                                     onDelete = appState::deleteUnit,
                                     onMove = appState::moveUnit
                                 )
-                                AppRoute.PARTIES -> PartiesScreen(appState = appState)
+                                AppRoute.PARTIES -> PartiesScreen(
+                                    appState = appState,
+                                    onOpenVendor = { id ->
+                                        appState.selectVendor(id)
+                                        currentRoute = AppRoute.VENDOR_PROFILE
+                                    }
+                                )
+                                AppRoute.VENDOR_PROFILE -> VendorProfileScreen(
+                                    appState = appState,
+                                    vendorId = selectedVendorId ?: 0L,
+                                    onCreateNewPo = { currentRoute = AppRoute.ORDERS }
+                                )
                                 AppRoute.USAGE_PURPOSES -> UsagePurposesScreen(appState = appState)
                                 AppRoute.REPORTS -> ReportsScreen(appState = appState)
                                 AppRoute.BATCHES_EXPIRY -> BatchesScreen(
@@ -498,7 +596,9 @@ fun InventoryAppShell(appState: AppStateViewModel) {
                                 )
                                 AppRoute.APPROVALS -> ApprovalsScreen(
                                     viewModel = approvalsVm,
-                                    appState = appState
+                                    appState = appState,
+                                    mrViewModel = mrVm,
+                                    onOpenMrs = { currentRoute = AppRoute.MATERIAL_REQUISITIONS }
                                 )
                                 AppRoute.AI_ASSISTANT -> AiAssistantScreen(
                                     viewModel = aiVm,
@@ -572,6 +672,40 @@ fun InventoryAppShell(appState: AppStateViewModel) {
                         }
                     },
                     onDismiss = { showScannerDialog = false }
+                )
+            }
+
+            if (showGlobalSearch) {
+                GlobalSearchDialog(
+                    appState = appState,
+                    onNavigate = { route ->
+                        showGlobalSearch = false
+                        currentRoute = route
+                    },
+                    onOpenVendor = { vendorId ->
+                        showGlobalSearch = false
+                        appState.selectVendor(vendorId)
+                        currentRoute = AppRoute.VENDOR_PROFILE
+                    },
+                    onDismiss = { showGlobalSearch = false }
+                )
+            }
+
+            if (showCalculator) {
+                QuickCalculatorDialog(onDismiss = { showCalculator = false })
+            }
+
+            if (showExitConfirm) {
+                ProtectedConfirmDialog(
+                    title = "Exit Inventory Pro?",
+                    message = "All your inventory records, orders, and requisitions are safely saved.",
+                    confirmLabel = "Exit",
+                    cancelLabel = "Stay",
+                    onConfirm = {
+                        showExitConfirm = false
+                        (context as? android.app.Activity)?.finish()
+                    },
+                    onCancel = { showExitConfirm = false }
                 )
             }
         }

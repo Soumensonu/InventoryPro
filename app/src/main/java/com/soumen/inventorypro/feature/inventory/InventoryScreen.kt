@@ -80,6 +80,8 @@ fun InventoryScreen(
     appState: AppStateViewModel,
     onReorderItem: (ItemEntity) -> Unit,
     openAddDialogSignal: Int = 0,
+    onOpenCategories: () -> Unit = {},
+    onOpenBillOcr: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -87,6 +89,7 @@ fun InventoryScreen(
     val activeStore by appState.activeStore.collectAsStateWithLifecycle()
     val purposes by appState.usagePurposes.collectAsStateWithLifecycle()
     val parties by appState.parties.collectAsStateWithLifecycle()
+    val categoryEntities by appState.categories.collectAsStateWithLifecycle()
     val strings = LocalAppStrings.current
     val mode = activeStore?.mode ?: WorkspaceMode.COMMERCIAL
     val visibility = config.fieldVisibility
@@ -164,6 +167,22 @@ fun InventoryScreen(
                 }
             }
 
+            if (state.subCategories.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(state.subCategories, key = { "sub_$it" }) { sub ->
+                        FilterChip(
+                            selected = state.selectedSubCategory == sub,
+                            onClick = { viewModel.selectSubCategory(sub) },
+                            label = { Text(sub) }
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(6.dp))
 
             PullToRefreshBox(
@@ -173,7 +192,7 @@ fun InventoryScreen(
             ) {
                 if (state.filteredItems.isEmpty()) {
                     LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         item {
@@ -181,7 +200,7 @@ fun InventoryScreen(
                                 icon = Icons.Default.Inventory2,
                                 title = if (state.allItems.isEmpty()) "No items in stock yet" else "No matching items",
                                 subtitle = if (state.allItems.isEmpty()) {
-                                    "Tap + Add Item to create your first inventory product."
+                                    "Add your first item manually, load an industry category pack, or scan a supplier bill."
                                 } else {
                                     "Try clearing your filter chips or adjusting the search."
                                 },
@@ -191,7 +210,13 @@ fun InventoryScreen(
                                         editingItem = null
                                         showAddEditDialog = true
                                     }
-                                } else null
+                                } else null,
+                                secondaryActions = if (state.allItems.isEmpty()) {
+                                    listOf(
+                                        "Load Industry Categories" to onOpenCategories,
+                                        "Scan Bill OCR" to onOpenBillOcr
+                                    )
+                                } else emptyList()
                             )
                         }
                     }
@@ -290,16 +315,35 @@ fun InventoryScreen(
             units = config.customUnits,
             visibility = visibility,
             mode = mode,
-            onQuickAddCategory = { newCat -> appState.addCategory(newCat) },
+            allCategoryEntities = categoryEntities,
+            parties = parties,
+            onQuickAddCategory = { newCat ->
+                appState.addMainCategory(newCat)
+                true
+            },
+            onQuickAddSubCategory = { main, sub -> appState.addSubCategoryByMainName(main, sub) },
             onQuickAddUnit = { newUnit -> appState.addUnit(newUnit) },
+            onQuickAddVendor = { name ->
+                appState.saveParty(
+                    existingId = null,
+                    name = name,
+                    type = com.soumen.inventorypro.core.model.PartyType.SUPPLIER,
+                    phone = "",
+                    email = "",
+                    address = "",
+                    gstNumber = "",
+                    creditLimitPaise = 0L
+                )
+            },
             onDismiss = { showAddEditDialog = false },
-            onSave = { name, sku, barcode, category, unit, desc, qty, minQty, cost, retail, wholesale, gst, method, trackBatches, trackSerials, isQuickUse, reportError ->
+            onSave = { name, sku, barcode, category, subCategory, unit, desc, qty, minQty, cost, retail, wholesale, gst, method, trackBatches, trackSerials, isQuickUse, preferredVendorId, reportError ->
                 viewModel.saveItem(
                     existing = editingItem,
                     name = name,
                     sku = sku,
                     barcode = barcode,
                     category = category,
+                    subCategory = subCategory,
                     baseUnit = unit,
                     description = desc,
                     openingOrCurrentQtyScaled = qty,
@@ -311,7 +355,8 @@ fun InventoryScreen(
                     costingMethod = method,
                     trackBatches = trackBatches,
                     trackSerials = trackSerials,
-                    isQuickUse = isQuickUse
+                    isQuickUse = isQuickUse,
+                    preferredVendorId = preferredVendorId
                 ) { ok, msg ->
                     if (ok) {
                         appState.showMessage(msg)
@@ -409,7 +454,7 @@ private fun InventoryItemCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = item.category,
+                        text = if (item.subCategory.isNotBlank()) "${item.category} → ${item.subCategory}" else item.category,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

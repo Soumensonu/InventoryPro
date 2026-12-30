@@ -87,7 +87,7 @@ fun OutboundScreen(
     Box(modifier = modifier.fillMaxSize()) {
         if (state.transactions.isEmpty()) {
             LazyColumn(
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item {
@@ -265,6 +265,19 @@ fun OutboundScreen(
             dao = appState.dao,
             hasManagerPin = !activeStore?.managerPinHash.isNullOrBlank(),
             verifyPin = appState::verifyManagerPin,
+            onQuickAddPurpose = { name -> appState.addUsagePurpose(name, isWastage = false) },
+            onQuickAddParty = { name ->
+                appState.saveParty(
+                    existingId = null,
+                    name = name,
+                    type = com.soumen.inventorypro.core.model.PartyType.CUSTOMER,
+                    phone = "",
+                    email = "",
+                    address = "",
+                    gstNumber = "",
+                    creditLimitPaise = 0L
+                )
+            },
             onDismiss = { showCartDialog = false },
             onCheckout = { lines, partyId, purpose, paymentMode, isWholesale, discountPaise, note, reportError ->
                 viewModel.checkoutCart(

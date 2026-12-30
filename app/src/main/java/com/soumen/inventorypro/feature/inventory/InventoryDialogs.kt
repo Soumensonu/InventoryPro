@@ -66,14 +66,19 @@ fun AddEditItemDialog(
     units: List<String>,
     visibility: FieldVisibilitySettings,
     mode: WorkspaceMode,
+    allCategoryEntities: List<com.soumen.inventorypro.core.database.CategoryEntity> = emptyList(),
+    parties: List<com.soumen.inventorypro.core.database.PartyEntity> = emptyList(),
     onQuickAddCategory: (String) -> Boolean,
+    onQuickAddSubCategory: (String, String) -> Unit = { _, _ -> },
     onQuickAddUnit: (String) -> Boolean,
+    onQuickAddVendor: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (
         name: String,
         sku: String,
         barcode: String,
         category: String,
+        subCategory: String,
         unit: String,
         desc: String,
         openingQtyScaled: Long,
@@ -86,22 +91,33 @@ fun AddEditItemDialog(
         trackBatches: Boolean,
         trackSerials: Boolean,
         isQuickUse: Boolean,
+        preferredVendorId: Long?,
         reportError: (String) -> Unit
     ) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+
+    val mainCatNames = remember(allCategoryEntities, categories) {
+        val fromDb = com.soumen.inventorypro.core.util.CategoryHierarchyHelper.mainCategories(allCategoryEntities).map { it.name }
+        (fromDb + categories + com.soumen.inventorypro.core.model.CategoryTemplates.GENERAL_MAIN)
+            .filter { it.isNotBlank() }.distinct()
+    }
+
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var sku by remember { mutableStateOf(existing?.sku ?: "") }
     var barcode by remember { mutableStateOf(existing?.barcode ?: "") }
-    var category by remember { mutableStateOf(existing?.category ?: categories.firstOrNull() ?: "General") }
+    var category by remember { mutableStateOf(existing?.category ?: mainCatNames.firstOrNull() ?: "General") }
+    var subCategory by remember { mutableStateOf(existing?.subCategory ?: "") }
     var unit by remember { mutableStateOf(existing?.baseUnit ?: units.firstOrNull() ?: "pcs") }
+    var preferredVendorId by remember { mutableStateOf(existing?.preferredVendorId) }
     var desc by remember { mutableStateOf(existing?.description ?: "") }
-    var qtyText by remember { mutableStateOf(if (existing == null) "0" else Precision.formatQty(existing.cachedQtyScaled)) }
-    var minQtyText by remember { mutableStateOf(Precision.formatQty(existing?.minQtyScaled ?: 0L)) }
+    var qtyText by remember { mutableStateOf(if (existing == null || existing.cachedQtyScaled == 0L) "" else Precision.formatQty(existing.cachedQtyScaled)) }
+    var minQtyText by remember { mutableStateOf(if (existing == null || existing.minQtyScaled == 0L) "" else Precision.formatQty(existing.minQtyScaled)) }
     var costText by remember { mutableStateOf(if ((existing?.avgCostPaise ?: 0L) == 0L) "" else Precision.paiseToBigDecimal(existing!!.avgCostPaise).toPlainString()) }
     var retailText by remember { mutableStateOf(if ((existing?.retailPricePaise ?: 0L) == 0L) "" else Precision.paiseToBigDecimal(existing!!.retailPricePaise).toPlainString()) }
     var wholesaleText by remember { mutableStateOf(if ((existing?.wholesalePricePaise ?: 0L) == 0L) "" else Precision.paiseToBigDecimal(existing!!.wholesalePricePaise).toPlainString()) }
-    var gstText by remember { mutableStateOf(if ((existing?.gstPercentScaled ?: 0L) == 0L) "0" else Precision.percentScaledToDouble(existing!!.gstPercentScaled).toString()) }
+    var gstText by remember { mutableStateOf(if ((existing?.gstPercentScaled ?: 0L) == 0L) "" else Precision.percentScaledToDouble(existing!!.gstPercentScaled).toString()) }
     var costingMethod by remember { mutableStateOf(existing?.costingMethod ?: CostingMethod.WEIGHTED_AVG) }
     var trackBatches by remember { mutableStateOf(existing?.trackBatches ?: false) }
     var trackSerials by remember { mutableStateOf(existing?.trackSerials ?: false) }
@@ -109,10 +125,19 @@ fun AddEditItemDialog(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     var showNewCatDialog by remember { mutableStateOf(false) }
+    var showNewSubCatDialog by remember { mutableStateOf(false) }
     var showNewUnitDialog by remember { mutableStateOf(false) }
+    var showNewVendorDialog by remember { mutableStateOf(false) }
 
-    val availableCats = (categories + category).distinct()
-    val availableUnits = (units + unit).distinct()
+    val availableCats = (mainCatNames + category).filter { it.isNotBlank() }.distinct()
+    val availableSubs = remember(allCategoryEntities, category, subCategory) {
+        val subs = com.soumen.inventorypro.core.util.CategoryHierarchyHelper
+            .subCategoriesForMainName(allCategoryEntities, category).map { it.name }
+        (subs + subCategory).filter { it.isNotBlank() }.distinct()
+    }
+    val availableUnits = (units + unit).filter { it.isNotBlank() }.distinct()
+    val vendorNames = listOf("None") + parties.map { it.name }
+    val selectedVendorLabel = preferredVendorId?.let { id -> parties.firstOrNull { it.id == id }?.name } ?: "None"
 
     ProtectedModalDialog(
         title = if (existing == null) strings.addItem else strings.editItem,
@@ -133,9 +158,9 @@ fun AddEditItemDialog(
                     val gstScaled = gstText.toDoubleOrNull()?.let { Precision.doubleToPercentScaled(it) } ?: 0L
 
                     onSave(
-                        name, sku, barcode, category, unit, desc,
+                        name, sku, barcode, category, subCategory, unit, desc,
                         qtyScaled, minScaled, costPaise, retailPaise, wholesalePaise, gstScaled,
-                        costingMethod, trackBatches, trackSerials, isQuickUse
+                        costingMethod, trackBatches, trackSerials, isQuickUse, preferredVendorId
                     ) { msg -> errorMsg = msg }
                 }) {
                     Text(strings.save)
@@ -163,20 +188,31 @@ fun AddEditItemDialog(
                 onValueChange = { name = it; errorMsg = null },
                 label = { Text("Item Name *") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }),
                 modifier = Modifier.fillMaxWidth()
+            )
+
+            AppDropdownField(
+                label = "Main Category",
+                selectedText = category,
+                options = availableCats,
+                onOptionSelected = {
+                    if (it != category) subCategory = ""
+                    category = it
+                },
+                addActionLabel = "+ Add Main Category",
+                onAddNew = { showNewCatDialog = true }
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 AppDropdownField(
-                    label = "Category",
-                    selectedText = category,
-                    options = availableCats,
-                    onOptionSelected = { category = it },
-                    trailingAction = {
-                        IconButton(onClick = { showNewCatDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "Add category")
-                        }
-                    },
+                    label = "Sub-Category",
+                    selectedText = subCategory.ifBlank { "None" },
+                    options = listOf("None") + availableSubs,
+                    onOptionSelected = { subCategory = if (it == "None") "" else it },
+                    addActionLabel = "+ Add Sub-Category",
+                    onAddNew = { showNewSubCatDialog = true },
                     modifier = Modifier.weight(1f)
                 )
                 AppDropdownField(
@@ -184,14 +220,22 @@ fun AddEditItemDialog(
                     selectedText = unit,
                     options = availableUnits,
                     onOptionSelected = { unit = it },
-                    trailingAction = {
-                        IconButton(onClick = { showNewUnitDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "Add unit")
-                        }
-                    },
+                    addActionLabel = "+ Add Unit",
+                    onAddNew = { showNewUnitDialog = true },
                     modifier = Modifier.weight(1f)
                 )
             }
+
+            AppDropdownField(
+                label = "Preferred Vendor (optional)",
+                selectedText = selectedVendorLabel,
+                options = vendorNames,
+                onOptionSelected = { picked ->
+                    preferredVendorId = parties.firstOrNull { it.name == picked }?.id
+                },
+                addActionLabel = "+ Add Vendor",
+                onAddNew = { showNewVendorDialog = true }
+            )
 
             if (visibility.showSku) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -200,6 +244,8 @@ fun AddEditItemDialog(
                         onValueChange = { sku = it },
                         label = { Text("SKU") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -207,6 +253,8 @@ fun AddEditItemDialog(
                         onValueChange = { barcode = it },
                         label = { Text("Barcode") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -218,7 +266,9 @@ fun AddEditItemDialog(
                         value = qtyText,
                         onValueChange = { qtyText = it },
                         label = { Text("Opening Qty") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        placeholder = { Text("0") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -228,7 +278,9 @@ fun AddEditItemDialog(
                         value = minQtyText,
                         onValueChange = { minQtyText = it },
                         label = { Text("Min Stock") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        placeholder = { Text("0") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -239,7 +291,9 @@ fun AddEditItemDialog(
                 value = costText,
                 onValueChange = { costText = it },
                 label = { Text("Unit Cost (₹)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                placeholder = { Text("0") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -250,7 +304,9 @@ fun AddEditItemDialog(
                         value = retailText,
                         onValueChange = { retailText = it },
                         label = { Text("Retail MRP (₹)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        placeholder = { Text("0") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -258,7 +314,9 @@ fun AddEditItemDialog(
                         value = wholesaleText,
                         onValueChange = { wholesaleText = it },
                         label = { Text("Wholesale (₹)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        placeholder = { Text("0") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -267,7 +325,9 @@ fun AddEditItemDialog(
                     value = gstText,
                     onValueChange = { gstText = it },
                     label = { Text("GST %") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    placeholder = { Text("0") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -279,6 +339,8 @@ fun AddEditItemDialog(
                     onValueChange = { desc = it },
                     label = { Text("Description") },
                     maxLines = 2,
+                    keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -297,30 +359,48 @@ fun AddEditItemDialog(
     }
 
     if (showNewCatDialog) {
-        InlineAddDialog(
-            title = "New Category",
+        com.soumen.inventorypro.core.ui.components.ProtectedInlineAddDialog(
+            title = "New Main Category",
             label = "Category Name",
-            onDismiss = { showNewCatDialog = false },
-            onAdd = { newCat ->
-                if (onQuickAddCategory(newCat)) {
-                    category = newCat.trim()
-                }
-                showNewCatDialog = false
-            }
+            onSave = { newCat ->
+                onQuickAddCategory(newCat)
+                category = newCat.trim()
+                subCategory = ""
+            },
+            onDismiss = { showNewCatDialog = false }
+        )
+    }
+
+    if (showNewSubCatDialog) {
+        com.soumen.inventorypro.core.ui.components.ProtectedInlineAddDialog(
+            title = "New Sub-Category",
+            label = "Sub-Category under $category",
+            onSave = { newSub ->
+                onQuickAddSubCategory(category, newSub.trim())
+                subCategory = newSub.trim()
+            },
+            onDismiss = { showNewSubCatDialog = false }
         )
     }
 
     if (showNewUnitDialog) {
-        InlineAddDialog(
+        com.soumen.inventorypro.core.ui.components.ProtectedInlineAddDialog(
             title = "New Unit",
             label = "Unit (e.g., tray, bundle)",
-            onDismiss = { showNewUnitDialog = false },
-            onAdd = { newUnit ->
-                if (onQuickAddUnit(newUnit)) {
-                    unit = newUnit.trim()
-                }
-                showNewUnitDialog = false
-            }
+            onSave = { newUnit ->
+                onQuickAddUnit(newUnit)
+                unit = newUnit.trim()
+            },
+            onDismiss = { showNewUnitDialog = false }
+        )
+    }
+
+    if (showNewVendorDialog) {
+        com.soumen.inventorypro.core.ui.components.ProtectedInlineAddDialog(
+            title = "New Vendor",
+            label = "Vendor Name",
+            onSave = { vName -> onQuickAddVendor(vName.trim()) },
+            onDismiss = { showNewVendorDialog = false }
         )
     }
 }

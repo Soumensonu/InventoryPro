@@ -109,7 +109,7 @@ fun DashboardScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Mode indicator header strip
@@ -241,9 +241,9 @@ fun DashboardScreen(
                         Triple(strings.stockIn, Icons.Default.AddBox) { onTriggerQuickStockIn() },
                         Triple(strings.navOutbound, Icons.Default.PointOfSale) { onNavigate(AppRoute.OUTBOUND) },
                         Triple(strings.billOcr, Icons.Default.DocumentScanner) { onOpenBillOcr() },
-                        Triple(strings.scanBarcode, Icons.Default.QrCodeScanner) { onNavigate(AppRoute.INVENTORY) },
+                        Triple("Requisitions", Icons.Default.Checklist) { onNavigate(AppRoute.MATERIAL_REQUISITIONS) },
                         Triple(strings.aiCommand, Icons.Default.AutoAwesome) { onNavigate(AppRoute.AI_ASSISTANT) },
-                        Triple(strings.transfer, Icons.Default.SwapHoriz) { onNavigate(AppRoute.OUTBOUND) }
+                        Triple(strings.navOrders, Icons.Default.ShoppingCart) { onNavigate(AppRoute.ORDERS) }
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         actions.chunked(3).forEach { row ->
@@ -421,6 +421,44 @@ fun DashboardScreen(
                     }
                 }
             }
+
+            item {
+                GlassCard(onClick = { onNavigate(AppRoute.MATERIAL_REQUISITIONS) }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Checklist,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Material Requisitions (MR)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Request items by department & split into vendor POs",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Open requisitions"
+                        )
+                    }
+                }
+            }
         }
 
         // Today's Activity / Outbound preview
@@ -437,7 +475,13 @@ fun DashboardScreen(
                 EmptyStateCard(
                     icon = Icons.Default.ReceiptLong,
                     title = "No movements today",
-                    subtitle = "Stock-ins, sales, and consumption entries will appear here."
+                    subtitle = "Stock-ins, sales, and department consumption entries will appear here.",
+                    actionLabel = strings.stockIn,
+                    onAction = onTriggerQuickStockIn,
+                    secondaryActions = listOf(
+                        "New Requisition" to { onNavigate(AppRoute.MATERIAL_REQUISITIONS) },
+                        "Scan Bill OCR" to onOpenBillOcr
+                    )
                 )
             }
         } else {

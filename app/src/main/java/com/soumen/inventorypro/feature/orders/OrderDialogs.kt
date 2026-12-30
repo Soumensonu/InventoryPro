@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -42,19 +44,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.soumen.inventorypro.core.database.CategoryEntity
 import com.soumen.inventorypro.core.database.ItemEntity
 import com.soumen.inventorypro.core.database.PartyEntity
 import com.soumen.inventorypro.core.localization.LocalAppStrings
+import com.soumen.inventorypro.core.model.CategoryTemplates
 import com.soumen.inventorypro.core.model.Precision
 import com.soumen.inventorypro.core.ui.components.AppDropdownField
+import com.soumen.inventorypro.core.ui.components.ProtectedInlineAddDialog
 import com.soumen.inventorypro.core.ui.components.ProtectedModalDialog
 import com.soumen.inventorypro.core.ui.components.StatusBadge
 import com.soumen.inventorypro.core.ui.theme.SemanticDanger
 import com.soumen.inventorypro.core.ui.theme.SemanticInfo
 import com.soumen.inventorypro.core.ui.theme.SemanticInfoContainer
+import com.soumen.inventorypro.core.util.CategoryHierarchyHelper
 import com.soumen.inventorypro.core.util.FuzzySearch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,6 +78,10 @@ fun PlaceEditOrderDialog(
     parties: List<PartyEntity>,
     categories: List<String>,
     units: List<String>,
+    allCategoryEntities: List<CategoryEntity> = emptyList(),
+    onQuickAddMainCategory: (String) -> Unit = {},
+    onQuickAddSubCategory: (String, String) -> Unit = { _, _ -> },
+    onQuickAddUnit: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (
         supplierName: String,
@@ -80,6 +93,8 @@ fun PlaceEditOrderDialog(
     ) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val focusManager = LocalFocusManager.current
+
     var supplierName by remember { mutableStateOf(editingPo?.order?.supplierName ?: "") }
     var supplierPartyId by remember { mutableStateOf(editingPo?.order?.supplierPartyId) }
     var invoiceNo by remember { mutableStateOf(editingPo?.order?.invoiceNumber ?: "") }
@@ -96,6 +111,7 @@ fun PlaceEditOrderDialog(
                             existingItemId = it.itemId,
                             itemName = it.itemName,
                             categoryIfNew = it.categoryIfNew,
+                            subCategoryIfNew = it.subCategoryIfNew,
                             unitName = it.unitName,
                             qtyScaled = it.orderedQtyScaled,
                             unitCostPaise = it.unitCostPaise,
@@ -120,12 +136,36 @@ fun PlaceEditOrderDialog(
         }
     }
 
-    var tempNewName by remember { mutableStateOf("") }
-    var tempNewUnit by remember { mutableStateOf(units.firstOrNull() ?: "pcs") }
-    var tempNewCategory by remember { mutableStateOf(categories.firstOrNull() ?: "General") }
+    val mainCatNames = remember(allCategoryEntities, categories) {
+        val fromDb = CategoryHierarchyHelper.mainCategories(allCategoryEntities).map { it.name }
+        (fromDb + categories + CategoryTemplates.GENERAL_MAIN).filter { it.isNotBlank() }.distinct()
+    }
+
+    var inlineNewName by remember { mutableStateOf<String?>(null) }
+    var inlineMainCat by remember { mutableStateOf(mainCatNames.firstOrNull() ?: CategoryTemplates.GENERAL_MAIN) }
+    var inlineSubCat by remember { mutableStateOf("") }
+    var inlineUnit by remember { mutableStateOf(units.firstOrNull() ?: "pcs") }
+    var inlineQtyText by remember { mutableStateOf("") }
+    var inlineSaveImmediately by remember { mutableStateOf(true) }
+
+    var showAddMainCatDialog by remember { mutableStateOf(false) }
+    var showAddSubCatDialog by remember { mutableStateOf(false) }
+    var showAddUnitDialog by remember { mutableStateOf(false) }
+
+    val inlineSubOptions = remember(allCategoryEntities, inlineMainCat, inlineSubCat) {
+        val subs = CategoryHierarchyHelper.subCategoriesForMainName(allCategoryEntities, inlineMainCat).map { it.name }
+        (subs + inlineSubCat).filter { it.isNotBlank() }.distinct()
+    }
+    val unitOptions = remember(units, inlineUnit) {
+        (units + inlineUnit).filter { it.isNotBlank() }.distinct()
+    }
 
     val matchingItems = remember(search, storeItems) {
-        storeItems.filter { FuzzySearch.matches(search, it.name, it.sku, it.barcode, it.category) }.take(8)
+        storeItems.filter { FuzzySearch.matches(search, it.name, it.sku, it.barcode, it.category, it.subCategory) }.take(8)
+    }
+    val hasExactSearchMatch = remember(search, storeItems) {
+        val trimmed = search.trim()
+        trimmed.isNotEmpty() && storeItems.any { it.name.equals(trimmed, ignoreCase = true) }
     }
 
     val matchingSuppliers = remember(supplierName, parties) {
@@ -137,7 +177,7 @@ fun PlaceEditOrderDialog(
         title = if (editingPo == null) strings.newOrder else "Edit ${editingPo.order.poNumber}",
         subtitle = "${lines.size} item(s)",
         onDismiss = onDismiss,
-        maxHeight = 760.dp,
+        maxHeight = 780.dp,
         footer = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text(strings.cancel) }
@@ -167,6 +207,8 @@ fun PlaceEditOrderDialog(
                 onValueChange = { supplierName = it; supplierPartyId = null },
                 label = { Text("Supplier Name") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -190,6 +232,8 @@ fun PlaceEditOrderDialog(
                 onValueChange = { invoiceNo = it },
                 label = { Text("Invoice # (optional)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -224,10 +268,137 @@ fun PlaceEditOrderDialog(
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
-                label = { Text("Search existing items") },
+                label = { Text("Search existing or type new item") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // Seamless inline [NEW] item flow right below the search bar
+            if (search.trim().isNotEmpty() && !hasExactSearchMatch) {
+                Surface(
+                    onClick = {
+                        inlineNewName = search.trim()
+                        inlineQtyText = ""
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = SemanticInfoContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.AddCircleOutline, contentDescription = null, tint = SemanticInfo, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "+ Add \"${search.trim()}\" to Order & Inventory",
+                            color = SemanticInfo,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatusBadge("NEW", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+
+            if (inlineNewName != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Add \"${inlineNewName}\"", fontWeight = FontWeight.Bold)
+                                StatusBadge("NEW", SemanticInfoContainer, SemanticInfo)
+                            }
+                            TextButton(onClick = { inlineNewName = null }) { Text("Cancel") }
+                        }
+                        AppDropdownField(
+                            label = "Main Category",
+                            selectedText = inlineMainCat,
+                            options = mainCatNames,
+                            onOptionSelected = { inlineMainCat = it; inlineSubCat = "" },
+                            addActionLabel = "+ Add Main Category",
+                            onAddNew = { showAddMainCatDialog = true }
+                        )
+                        AppDropdownField(
+                            label = "Sub-Category (optional)",
+                            selectedText = inlineSubCat.ifBlank { "None" },
+                            options = listOf("None") + inlineSubOptions,
+                            onOptionSelected = { inlineSubCat = if (it == "None") "" else it },
+                            addActionLabel = "+ Add Sub-Category",
+                            onAddNew = { showAddSubCatDialog = true }
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppDropdownField(
+                                label = "Unit",
+                                selectedText = inlineUnit,
+                                options = unitOptions,
+                                onOptionSelected = { inlineUnit = it },
+                                addActionLabel = "+ Add Unit",
+                                onAddNew = { showAddUnitDialog = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = inlineQtyText,
+                                onValueChange = { inlineQtyText = it },
+                                label = { Text("Qty") },
+                                placeholder = { Text("0") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Also save to Inventory list immediately", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Switch(checked = inlineSaveImmediately, onCheckedChange = { inlineSaveImmediately = it })
+                        }
+                        Button(
+                            onClick = {
+                                val qty = Precision.parseQtyToScaled(inlineQtyText)
+                                if (qty == null || qty <= 0L) {
+                                    errorMsg = "Enter a valid quantity for \"${inlineNewName}\"."
+                                } else {
+                                    errorMsg = null
+                                    lines.add(
+                                        PoLineDraft(
+                                            existingItemId = null,
+                                            itemName = inlineNewName!!.trim(),
+                                            categoryIfNew = inlineMainCat,
+                                            subCategoryIfNew = inlineSubCat.ifBlank { null },
+                                            unitName = inlineUnit,
+                                            qtyScaled = qty,
+                                            unitCostPaise = 0L,
+                                            saveNewToInventoryImmediately = inlineSaveImmediately
+                                        )
+                                    )
+                                    inlineNewName = null
+                                    search = ""
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add to Order")
+                        }
+                    }
+                }
+            }
+
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(matchingItems, key = { "pick_${it.id}" }) { item ->
                     FilterChip(
@@ -253,66 +424,11 @@ fun PlaceEditOrderDialog(
                 }
             }
 
-            // Quick add temporary [NEW] item
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Add temporary [NEW] item", style = MaterialTheme.typography.labelLarge)
-                    OutlinedTextField(
-                        value = tempNewName,
-                        onValueChange = { tempNewName = it },
-                        label = { Text("New Item Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppDropdownField(
-                            label = "Category",
-                            selectedText = tempNewCategory,
-                            options = categories,
-                            onOptionSelected = { tempNewCategory = it },
-                            modifier = Modifier.weight(1f)
-                        )
-                        AppDropdownField(
-                            label = "Unit",
-                            selectedText = tempNewUnit,
-                            options = units,
-                            onOptionSelected = { tempNewUnit = it },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            if (tempNewName.isNotBlank()) {
-                                lines.add(
-                                    PoLineDraft(
-                                        existingItemId = null,
-                                        itemName = tempNewName.trim(),
-                                        categoryIfNew = tempNewCategory,
-                                        unitName = tempNewUnit,
-                                        qtyScaled = Precision.QTY_SCALE,
-                                        unitCostPaise = 0L
-                                    )
-                                )
-                                tempNewName = ""
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add [NEW] Item")
-                    }
-                }
-            }
-
             if (lines.isNotEmpty()) {
                 HorizontalDivider()
                 lines.forEachIndexed { idx, line ->
                     var qtyText by remember(line.itemName, line.qtyScaled) {
-                        mutableStateOf(Precision.formatQty(line.qtyScaled))
+                        mutableStateOf(if (line.qtyScaled > 0L) Precision.formatQty(line.qtyScaled) else "")
                     }
                     var costText by remember(line.itemName, line.unitCostPaise) {
                         mutableStateOf(
@@ -343,6 +459,18 @@ fun PlaceEditOrderDialog(
                                     Icon(Icons.Default.Delete, contentDescription = "Remove", tint = SemanticDanger)
                                 }
                             }
+                            if (line.existingItemId == null) {
+                                val catText = listOfNotNull(line.categoryIfNew, line.subCategoryIfNew?.takeIf { it.isNotBlank() }).joinToString(" → ")
+                                Text(
+                                    text = buildString {
+                                        if (catText.isNotBlank()) append("$catText • ")
+                                        append(if (line.saveNewToInventoryImmediately) "Will save to Inventory" else "Order-only until delivery")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = qtyText,
@@ -353,7 +481,9 @@ fun PlaceEditOrderDialog(
                                         }
                                     },
                                     label = { Text("Qty (${line.unitName})") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    placeholder = { Text("0") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -365,7 +495,9 @@ fun PlaceEditOrderDialog(
                                         lines[idx] = line.copy(unitCostPaise = c)
                                     },
                                     label = { Text("Est. Cost (₹)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    placeholder = { Text("0") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -379,9 +511,48 @@ fun PlaceEditOrderDialog(
                 value = notes,
                 onValueChange = { notes = it },
                 label = { Text("Notes (optional)") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+
+    if (showAddMainCatDialog) {
+        ProtectedInlineAddDialog(
+            title = "New Main Category",
+            label = "Main Category Name",
+            onSave = { name ->
+                onQuickAddMainCategory(name)
+                inlineMainCat = name
+                inlineSubCat = ""
+            },
+            onDismiss = { showAddMainCatDialog = false }
+        )
+    }
+
+    if (showAddSubCatDialog) {
+        ProtectedInlineAddDialog(
+            title = "New Sub-Category",
+            label = "Sub-Category under $inlineMainCat",
+            onSave = { name ->
+                onQuickAddSubCategory(inlineMainCat, name)
+                inlineSubCat = name
+            },
+            onDismiss = { showAddSubCatDialog = false }
+        )
+    }
+
+    if (showAddUnitDialog) {
+        ProtectedInlineAddDialog(
+            title = "New Unit",
+            label = "Unit (e.g. pkt, tray, jar)",
+            onSave = { name ->
+                onQuickAddUnit(name)
+                inlineUnit = name
+            },
+            onDismiss = { showAddUnitDialog = false }
+        )
     }
 }
 
@@ -395,6 +566,7 @@ fun ConfirmDeliveryDialog(
     onConfirm: (List<PoDeliveryLineDraft>, invoiceNumber: String, reportError: (String) -> Unit) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val focusManager = LocalFocusManager.current
     var invoiceNo by remember { mutableStateOf(poWithItems.order.invoiceNumber) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var expiryPickerIndex by remember { mutableStateOf<Int?>(null) }
@@ -451,12 +623,14 @@ fun ConfirmDeliveryDialog(
                 onValueChange = { invoiceNo = it },
                 label = { Text("Supplier Invoice #") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                 modifier = Modifier.fillMaxWidth()
             )
 
             drafts.forEachIndexed { idx, draft ->
                 var qtyText by remember(draft.poItem.id) {
-                    mutableStateOf(Precision.formatQty(draft.receivedQtyScaled))
+                    mutableStateOf(if (draft.receivedQtyScaled > 0L) Precision.formatQty(draft.receivedQtyScaled) else "")
                 }
                 var costText by remember(draft.poItem.id) {
                     mutableStateOf(
@@ -493,11 +667,8 @@ fun ConfirmDeliveryDialog(
                                 selectedText = draft.categoryForNew,
                                 options = (categories + draft.categoryForNew).distinct(),
                                 onOptionSelected = { cat -> drafts[idx] = draft.copy(categoryForNew = cat) },
-                                trailingAction = {
-                                    IconButton(onClick = { newCategoryIndex = idx }) {
-                                        Icon(Icons.Default.Add, contentDescription = "Add category")
-                                    }
-                                }
+                                addActionLabel = "+ Add Category",
+                                onAddNew = { newCategoryIndex = idx }
                             )
                         }
 
@@ -510,7 +681,9 @@ fun ConfirmDeliveryDialog(
                                     drafts[idx] = draft.copy(receivedQtyScaled = q.coerceAtLeast(0L))
                                 },
                                 label = { Text("Received Qty") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                placeholder = { Text("0") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -521,7 +694,9 @@ fun ConfirmDeliveryDialog(
                                     drafts[idx] = draft.copy(unitCostPaise = Precision.parseRupeesToPaise(raw) ?: 0L)
                                 },
                                 label = { Text("Unit Cost (₹)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                placeholder = { Text("0") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -532,6 +707,8 @@ fun ConfirmDeliveryDialog(
                                 onValueChange = { code -> drafts[idx] = draft.copy(batchCode = code) },
                                 label = { Text("Batch Code") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                                 modifier = Modifier.weight(1f)
                             )
                             OutlinedButton(
@@ -569,31 +746,14 @@ fun ConfirmDeliveryDialog(
     }
 
     newCategoryIndex?.let { idx ->
-        var newCatText by remember { mutableStateOf("") }
-        ProtectedModalDialog(
+        ProtectedInlineAddDialog(
             title = "New Category",
-            onDismiss = { newCategoryIndex = null },
-            footer = {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { newCategoryIndex = null }) { Text("Cancel") }
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = {
-                        if (newCatText.isNotBlank()) {
-                            onQuickAddCategory(newCatText.trim())
-                            drafts[idx] = drafts[idx].copy(categoryForNew = newCatText.trim())
-                        }
-                        newCategoryIndex = null
-                    }) { Text("Add") }
-                }
-            }
-        ) {
-            OutlinedTextField(
-                value = newCatText,
-                onValueChange = { newCatText = it },
-                label = { Text("Category Name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(20.dp)
-            )
-        }
+            label = "Category Name",
+            onSave = { name ->
+                onQuickAddCategory(name)
+                drafts[idx] = drafts[idx].copy(categoryForNew = name)
+            },
+            onDismiss = { newCategoryIndex = null }
+        )
     }
 }

@@ -24,7 +24,8 @@ class BillOcrParser(
     suspend fun extractFromUri(
         context: Context,
         apiKey: String,
-        uri: Uri
+        uri: Uri,
+        model: String = GeminiAiService.DEFAULT_MODEL
     ): Result<OcrInvoicePayload> = withContext(Dispatchers.IO) {
         runCatching {
             val mimeType = context.contentResolver.getType(uri).orEmpty()
@@ -45,7 +46,8 @@ class BillOcrParser(
                 apiKey = apiKey,
                 prompt = OCR_PROMPT,
                 mimeType = sendMime,
-                base64Data = base64
+                base64Data = base64,
+                modelOverride = model
             ).getOrThrow()
 
             parseOcrJson(rawJson)

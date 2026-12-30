@@ -49,6 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -56,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soumen.inventorypro.core.database.PartyEntity
 import com.soumen.inventorypro.core.localization.AppLanguage
 import com.soumen.inventorypro.core.localization.LocalAppStrings
+import com.soumen.inventorypro.core.model.CategoryTemplates
 import com.soumen.inventorypro.core.model.PartyType
 import com.soumen.inventorypro.core.model.Precision
 import com.soumen.inventorypro.core.model.WorkspaceMode
@@ -77,6 +82,7 @@ fun AppSettingsScreen(
     appState: AppStateViewModel,
     onOpenLanguagePicker: () -> Unit,
     onOpenAiKeyConfig: () -> Unit = {},
+    activeAiModel: String = "",
     modifier: Modifier = Modifier
 ) {
     val config by appState.config.collectAsStateWithLifecycle()
@@ -173,9 +179,13 @@ fun AppSettingsScreen(
                 ) {
                     Icon(Icons.Default.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("AI Configuration (Gemini Key)", fontWeight = FontWeight.SemiBold)
+                        Text("AI Configuration (Gemini)", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Add, test, or clear your encrypted API key",
+                            if (activeAiModel.isNotBlank()) {
+                                "Model: $activeAiModel • Manage encrypted key & model"
+                            } else {
+                                "Add, test, or clear your encrypted API key & model"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -210,6 +220,9 @@ fun AppSettingsScreen(
                 }
                 SettingSwitch("Require Approval for Closing Audit", vis.requireApprovalForAudit) { checked ->
                     appState.updateFieldVisibility { it.copy(requireApprovalForAudit = checked) }
+                }
+                SettingSwitch("Require MR Approval", vis.requireMrApproval) { checked ->
+                    appState.updateFieldVisibility { it.copy(requireMrApproval = checked) }
                 }
             }
         }
@@ -306,9 +319,12 @@ fun AppSettingsScreen(
     }
 
     if (showNewStoreDialog) {
+        val focusManager = LocalFocusManager.current
         var name by remember { mutableStateOf("") }
         var location by remember { mutableStateOf("") }
         var mode by remember { mutableStateOf(WorkspaceMode.COMMERCIAL) }
+        var selectedTemplateTitle by remember { mutableStateOf("None (Start Empty)") }
+        val templateOptions = remember { listOf("None (Start Empty)") + CategoryTemplates.ALL_TEMPLATES.map { it.title } }
         ProtectedModalDialog(
             title = "New Store",
             onDismiss = { showNewStoreDialog = false },
@@ -318,7 +334,8 @@ fun AppSettingsScreen(
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = {
                         if (name.isNotBlank()) {
-                            appState.createStore(name, location, mode)
+                            val tplId = CategoryTemplates.ALL_TEMPLATES.firstOrNull { it.title == selectedTemplateTitle }?.id
+                            appState.createStoreWithTemplate(name, location, mode, tplId)
                             showNewStoreDialog = false
                         }
                     }) { Text(strings.save) }
@@ -331,6 +348,8 @@ fun AppSettingsScreen(
                     onValueChange = { name = it },
                     label = { Text("Store Name *") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -338,7 +357,14 @@ fun AppSettingsScreen(
                     onValueChange = { location = it },
                     label = { Text("Location (optional)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth()
+                )
+                AppDropdownField(
+                    label = "Industry Category Pack",
+                    selectedText = selectedTemplateTitle,
+                    options = templateOptions,
+                    onOptionSelected = { selectedTemplateTitle = it }
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -523,9 +549,11 @@ fun ManageListScreen(
 @Composable
 fun PartiesScreen(
     appState: AppStateViewModel,
+    onOpenVendor: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val parties by appState.parties.collectAsStateWithLifecycle()
+    val mainCats by appState.mainCategories.collectAsStateWithLifecycle()
     var showDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<PartyEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<PartyEntity?>(null) }
@@ -554,12 +582,20 @@ fun PartiesScreen(
                 EmptyStateCard(
                     icon = Icons.Default.People,
                     title = "No parties added yet",
-                    subtitle = "Track suppliers, customers, GST numbers, and credit limits."
+                    subtitle = "Track suppliers, customers, GST numbers, supplied categories, payment terms, and credit limits.",
+                    actionLabel = "Add First Vendor",
+                    onAction = {
+                        editing = null
+                        showDialog = true
+                    }
                 )
             }
         } else {
             items(parties, key = { it.id }) { party ->
-                GlassCard(contentPadding = PaddingValues(14.dp)) {
+                GlassCard(
+                    contentPadding = PaddingValues(14.dp),
+                    onClick = { onOpenVendor(party.id) }
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -577,16 +613,26 @@ fun PartiesScreen(
                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
-                            if (party.phone.isNotBlank()) {
-                                Text(party.phone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (party.creditLimitPaise > 0L) {
+                            if (party.contactPerson.isNotBlank() || party.phone.isNotBlank()) {
                                 Text(
-                                    "Credit: ${party.currentBalancePaise.formatRupees()} / ${party.creditLimitPaise.formatRupees()}",
+                                    listOf(party.contactPerson, party.phone).filter { it.isNotBlank() }.joinToString(" • "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (party.suppliedCategoriesCsv.isNotBlank()) {
+                                Text(
+                                    "Supplies: ${party.suppliedCategoriesCsv}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
+                            Text(
+                                "Terms: ${party.paymentTerms}" +
+                                    if (party.creditLimitPaise > 0L) " • Credit: ${party.currentBalancePaise.formatRupees()} / ${party.creditLimitPaise.formatRupees()}" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Row {
                             IconButton(onClick = {
@@ -606,20 +652,28 @@ fun PartiesScreen(
     }
 
     if (showDialog) {
+        val focusManager = LocalFocusManager.current
         var name by remember { mutableStateOf(editing?.name ?: "") }
+        var contactPerson by remember { mutableStateOf(editing?.contactPerson ?: "") }
         var type by remember { mutableStateOf(editing?.type ?: PartyType.BOTH) }
         var phone by remember { mutableStateOf(editing?.phone ?: "") }
+        var whatsapp by remember { mutableStateOf(editing?.whatsappNumber ?: "") }
         var email by remember { mutableStateOf(editing?.email ?: "") }
         var address by remember { mutableStateOf(editing?.address ?: "") }
         var gst by remember { mutableStateOf(editing?.gstNumber ?: "") }
+        var suppliedCats by remember { mutableStateOf(editing?.suppliedCategoriesCsv ?: "") }
+        var paymentTerms by remember { mutableStateOf(editing?.paymentTerms ?: "Cash") }
         var creditLimit by remember {
             mutableStateOf(
                 if ((editing?.creditLimitPaise ?: 0L) == 0L) ""
                 else Precision.paiseToBigDecimal(editing!!.creditLimitPaise).toPlainString()
             )
         }
+        val nextAction = KeyboardOptions(imeAction = ImeAction.Next)
+        val moveNext = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) })
+
         ProtectedModalDialog(
-            title = if (editing == null) "Add Party" else "Edit Party",
+            title = if (editing == null) "Add Vendor / Party" else "Edit Vendor / Party",
             onDismiss = { showDialog = false },
             footer = {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -635,7 +689,11 @@ fun PartiesScreen(
                                 email = email,
                                 address = address,
                                 gstNumber = gst,
-                                creditLimitPaise = Precision.parseRupeesToPaise(creditLimit) ?: 0L
+                                creditLimitPaise = Precision.parseRupeesToPaise(creditLimit) ?: 0L,
+                                contactPerson = contactPerson,
+                                whatsappNumber = whatsapp,
+                                suppliedCategoriesCsv = suppliedCats,
+                                paymentTerms = paymentTerms
                             )
                             showDialog = false
                         }
@@ -643,26 +701,56 @@ fun PartiesScreen(
                 }
             }
         ) {
-            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                AppDropdownField(
-                    label = "Party Type",
-                    selectedText = type.name,
-                    options = PartyType.entries.map { it.name },
-                    onOptionSelected = { type = PartyType.valueOf(it) }
-                )
-                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, maxLines = 2, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = gst, onValueChange = { gst = it }, label = { Text("GST Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
-                    value = creditLimit,
-                    onValueChange = { creditLimit = it },
-                    label = { Text("Credit Limit (₹)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            LazyColumn(
+                contentPadding = PaddingValues(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name *") }, singleLine = true, keyboardOptions = nextAction, keyboardActions = moveNext, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(value = contactPerson, onValueChange = { contactPerson = it }, label = { Text("Contact Person") }, singleLine = true, keyboardOptions = nextAction, keyboardActions = moveNext, modifier = Modifier.fillMaxWidth()) }
+                item {
+                    AppDropdownField(
+                        label = "Party Type",
+                        selectedText = type.name,
+                        options = PartyType.entries.map { it.name },
+                        onOptionSelected = { type = PartyType.valueOf(it) }
+                    )
+                }
+                item {
+                    AppDropdownField(
+                        label = "Payment Terms",
+                        selectedText = paymentTerms,
+                        options = listOf("Cash", "7d", "15d", "30d"),
+                        onOptionSelected = { paymentTerms = it }
+                    )
+                }
+                item { OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next), keyboardActions = moveNext, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(value = whatsapp, onValueChange = { whatsapp = it }, label = { Text("WhatsApp Number") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next), keyboardActions = moveNext, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next), keyboardActions = moveNext, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, maxLines = 2, keyboardOptions = nextAction, keyboardActions = moveNext, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(value = gst, onValueChange = { gst = it }, label = { Text("GST Number") }, singleLine = true, keyboardOptions = nextAction, keyboardActions = moveNext, modifier = Modifier.fillMaxWidth()) }
+                item {
+                    OutlinedTextField(
+                        value = suppliedCats,
+                        onValueChange = { suppliedCats = it },
+                        label = { Text("Supplied Categories (comma-separated)") },
+                        placeholder = { Text(mainCats.take(3).joinToString(", ") { it.name }.ifBlank { "e.g. Dairy, Spices" }) },
+                        singleLine = true,
+                        keyboardOptions = nextAction,
+                        keyboardActions = moveNext,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = creditLimit,
+                        onValueChange = { creditLimit = it },
+                        label = { Text("Credit Limit (₹)") },
+                        placeholder = { Text("0") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }

@@ -5,8 +5,10 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.soumen.inventorypro.core.model.CategoryTemplates
 import com.soumen.inventorypro.core.model.CostingMethod
 import com.soumen.inventorypro.core.model.WorkspaceMode
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +21,7 @@ import kotlinx.coroutines.sync.withLock
 @Database(
     entities = [
         StoreEntity::class,
+        CategoryEntity::class,
         ItemEntity::class,
         UnitConversionEntity::class,
         ItemBatchEntity::class,
@@ -31,9 +34,11 @@ import kotlinx.coroutines.sync.withLock
         PurchaseOrderItemEntity::class,
         OutboundTransactionEntity::class,
         OutboundLineItemEntity::class,
-        StockApprovalEntity::class
+        StockApprovalEntity::class,
+        MaterialRequisitionEntity::class,
+        MaterialRequisitionItemEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -57,6 +62,31 @@ abstract class AppDatabase : RoomDatabase() {
                         )
                     )
                     dao.insertUsagePurposes(defaultUsagePurposes(mainStoreId))
+                    dao.insertCategory(
+                        CategoryEntity(
+                            storeId = mainStoreId,
+                            name = CategoryTemplates.GENERAL_MAIN,
+                            parentId = null,
+                            sortOrder = 0,
+                            iconName = "category"
+                        )
+                    )
+                } else {
+                    // Ensure every store has at least General / Uncategorized if categories table is empty
+                    val stores = dao.getAllStoresSnapshot()
+                    stores.forEach { st ->
+                        if (dao.getCategoryCount(st.id) == 0) {
+                            dao.insertCategory(
+                                CategoryEntity(
+                                    storeId = st.id,
+                                    name = CategoryTemplates.GENERAL_MAIN,
+                                    parentId = null,
+                                    sortOrder = 0,
+                                    iconName = "category"
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -86,6 +116,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 DATABASE_NAME
             )
+                .addMigrations(MIGRATION_1_2)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
@@ -102,6 +133,86 @@ abstract class AppDatabase : RoomDatabase() {
                     }
                 })
                 .build()
+        }
+
+        /**
+         * Safe non-destructive migration from schema v1 to v2.
+         * Preserves all existing stores, items, batches, serials, ledger entries, orders, and parties.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `categories` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `storeId` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `parentId` INTEGER,
+                        `sortOrder` INTEGER NOT NULL,
+                        `iconName` TEXT NOT NULL,
+                        FOREIGN KEY(`storeId`) REFERENCES `stores`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_categories_storeId` ON `categories` (`storeId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_categories_parentId` ON `categories` (`parentId`)")
+
+                db.execSQL("ALTER TABLE `items` ADD COLUMN `subCategory` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `items` ADD COLUMN `preferredVendorId` INTEGER")
+
+                db.execSQL("ALTER TABLE `parties` ADD COLUMN `contactPerson` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `parties` ADD COLUMN `whatsappNumber` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `parties` ADD COLUMN `suppliedCategoriesCsv` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `parties` ADD COLUMN `paymentTerms` TEXT NOT NULL DEFAULT 'Cash'")
+
+                db.execSQL("ALTER TABLE `purchase_order_items` ADD COLUMN `subCategoryIfNew` TEXT")
+                db.execSQL("ALTER TABLE `purchase_order_items` ADD COLUMN `isCancelledRemaining` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `purchase_order_items` ADD COLUMN `isExtraItem` INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `material_requisitions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `storeId` INTEGER NOT NULL,
+                        `mrNumber` TEXT NOT NULL,
+                        `department` TEXT NOT NULL,
+                        `requestedBy` TEXT NOT NULL,
+                        `neededByDate` INTEGER,
+                        `priority` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `approvedAt` INTEGER,
+                        FOREIGN KEY(`storeId`) REFERENCES `stores`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_material_requisitions_storeId` ON `material_requisitions` (`storeId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_material_requisitions_status` ON `material_requisitions` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_material_requisitions_mrNumber` ON `material_requisitions` (`mrNumber`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `material_requisition_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `mrId` INTEGER NOT NULL,
+                        `itemId` INTEGER,
+                        `itemName` TEXT NOT NULL,
+                        `mainCategory` TEXT NOT NULL,
+                        `subCategory` TEXT NOT NULL,
+                        `unitName` TEXT NOT NULL,
+                        `requestedQtyScaled` INTEGER NOT NULL,
+                        `preferredVendorId` INTEGER,
+                        `estimatedUnitCostPaise` INTEGER NOT NULL,
+                        `createdPoId` INTEGER,
+                        FOREIGN KEY(`mrId`) REFERENCES `material_requisitions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_material_requisition_items_mrId` ON `material_requisition_items` (`mrId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_material_requisition_items_itemId` ON `material_requisition_items` (`itemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_material_requisition_items_preferredVendorId` ON `material_requisition_items` (`preferredVendorId`)")
+            }
         }
 
         /**

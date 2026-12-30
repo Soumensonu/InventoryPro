@@ -74,6 +74,8 @@ fun OutboundCartDialog(
     dao: InventoryDao? = null,
     hasManagerPin: Boolean = false,
     verifyPin: (String) -> Boolean = { false },
+    onQuickAddPurpose: (String) -> Unit = {},
+    onQuickAddParty: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onCheckout: (
         lines: List<CartLineDraft>,
@@ -99,6 +101,9 @@ fun OutboundCartDialog(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var serialPickerLineIndex by remember { mutableStateOf<Int?>(null) }
     var showCreditPinGate by remember { mutableStateOf(false) }
+    var showAddPurposeDialog by remember { mutableStateOf(false) }
+    var showAddPartyDialog by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
     val matchingItems = remember(search, items) {
         items.filter { FuzzySearch.matches(search, it.name, it.sku, it.barcode, it.category) }.take(8)
@@ -242,7 +247,9 @@ fun OutboundCartDialog(
                         options = partyOptions,
                         onOptionSelected = { picked ->
                             selectedPartyId = parties.firstOrNull { it.name == picked }?.id
-                        }
+                        },
+                        addActionLabel = "+ Add Customer",
+                        onAddNew = { showAddPartyDialog = true }
                     )
                     if (selectedParty != null && selectedParty.creditLimitPaise > 0L) {
                         val projected = selectedParty.currentBalancePaise + if (paymentMode == PaymentMode.CREDIT_UDHARI) grandTotalPaise else 0L
@@ -279,8 +286,10 @@ fun OutboundCartDialog(
                 AppDropdownField(
                     label = "Purpose / Department",
                     selectedText = selectedPurpose,
-                    options = purposes,
-                    onOptionSelected = { selectedPurpose = it }
+                    options = (purposes + selectedPurpose).distinct(),
+                    onOptionSelected = { selectedPurpose = it },
+                    addActionLabel = "+ Add Department",
+                    onAddNew = { showAddPurposeDialog = true }
                 )
             }
 
@@ -390,7 +399,14 @@ fun OutboundCartDialog(
                                         }
                                     },
                                     label = { Text("Qty") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    placeholder = { Text("0") },
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Decimal,
+                                        imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                                    ),
+                                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                        onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }
+                                    ),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -459,7 +475,14 @@ fun OutboundCartDialog(
                     value = discountText,
                     onValueChange = { discountText = it },
                     label = { Text("Discount (₹)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    placeholder = { Text("0") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) }
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -484,6 +507,8 @@ fun OutboundCartDialog(
                 onValueChange = { note = it },
                 label = { Text("Note (optional)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focusManager.clearFocus() }),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -519,6 +544,27 @@ fun OutboundCartDialog(
                 submitCommercialCheckout()
             },
             onDismiss = { showCreditPinGate = false }
+        )
+    }
+
+    if (showAddPurposeDialog) {
+        com.soumen.inventorypro.core.ui.components.ProtectedInlineAddDialog(
+            title = "New Department / Purpose",
+            label = "Department or Purpose Name",
+            onSave = { name ->
+                onQuickAddPurpose(name)
+                selectedPurpose = name
+            },
+            onDismiss = { showAddPurposeDialog = false }
+        )
+    }
+
+    if (showAddPartyDialog) {
+        com.soumen.inventorypro.core.ui.components.ProtectedInlineAddDialog(
+            title = "New Customer / Party",
+            label = "Customer Name",
+            onSave = { name -> onQuickAddParty(name) },
+            onDismiss = { showAddPartyDialog = false }
         )
     }
 }

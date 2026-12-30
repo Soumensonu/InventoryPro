@@ -34,9 +34,13 @@ class GeminiAiService(
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun testApiKey(apiKey: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun testApiKey(
+        apiKey: String,
+        modelOverride: String = model
+    ): Result<String> = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
         if (key.isEmpty()) return@withContext Result.failure(IllegalArgumentException("Enter a Gemini API key first."))
+        val activeModel = normalizeModelId(modelOverride)
         val body = buildJsonObject {
             putJsonArray("contents") {
                 addJsonObject {
@@ -48,11 +52,40 @@ class GeminiAiService(
             }
         }
         runCatching {
-            val raw = postGenerateContent(key, body.toString())
+            val raw = postGenerateContent(key, body.toString(), activeModel)
             when (val parsed = parseResponse(raw)) {
                 is GeminiParsedResponse.Error -> throw IllegalStateException(parsed.message)
-                is GeminiParsedResponse.Text -> "Connected ($model)"
-                is GeminiParsedResponse.FunctionCall -> "Connected ($model)"
+                is GeminiParsedResponse.Text -> "Connected ($activeModel)"
+                is GeminiParsedResponse.FunctionCall -> "Connected ($activeModel)"
+            }
+        }
+    }
+
+    suspend fun listModels(apiKey: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        val key = apiKey.trim()
+        if (key.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Enter a Gemini API key first."))
+        }
+        runCatching {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("x-goog-api-key", key)
+            }
+            try {
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val text = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() } }.orEmpty()
+                if (code !in 200..299) {
+                    val errMsg = extractApiErrorMessage(text) ?: "HTTP $code from Gemini Models API"
+                    throw IllegalStateException(errMsg)
+                }
+                parseAvailableModels(text)
+            } finally {
+                conn.disconnect()
             }
         }
     }
@@ -62,7 +95,8 @@ class GeminiAiService(
         userMessage: String,
         mode: WorkspaceMode,
         storeName: String,
-        history: List<Pair<String, String>> = emptyList()
+        history: List<Pair<String, String>> = emptyList(),
+        modelOverride: String = model
     ): GeminiParsedResponse = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
         if (key.isEmpty()) {
@@ -99,7 +133,7 @@ class GeminiAiService(
         }
 
         runCatching {
-            val raw = postGenerateContent(key, requestBody.toString())
+            val raw = postGenerateContent(key, requestBody.toString(), modelOverride)
             parseResponse(raw)
         }.getOrElse { err ->
             GeminiParsedResponse.Error(err.message ?: "Failed to reach Gemini API.")
@@ -112,7 +146,8 @@ class GeminiAiService(
         toolName: String,
         toolResultJson: String,
         mode: WorkspaceMode,
-        storeName: String
+        storeName: String,
+        modelOverride: String = model
     ): String = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
         if (key.isEmpty()) return@withContext toolResultJson
@@ -165,7 +200,7 @@ class GeminiAiService(
         }
 
         runCatching {
-            val raw = postGenerateContent(key, requestBody.toString())
+            val raw = postGenerateContent(key, requestBody.toString(), modelOverride)
             when (val parsed = parseResponse(raw)) {
                 is GeminiParsedResponse.Text -> parsed.message
                 else -> toolResultJson
@@ -177,7 +212,8 @@ class GeminiAiService(
         apiKey: String,
         prompt: String,
         mimeType: String,
-        base64Data: String
+        base64Data: String,
+        modelOverride: String = model
     ): Result<String> = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
         if (key.isEmpty()) {
@@ -205,7 +241,7 @@ class GeminiAiService(
         }
 
         runCatching {
-            val raw = postGenerateContent(key, body.toString())
+            val raw = postGenerateContent(key, body.toString(), modelOverride)
             when (val parsed = parseResponse(raw)) {
                 is GeminiParsedResponse.Text -> parsed.message
                 is GeminiParsedResponse.Error -> throw IllegalStateException(parsed.message)
@@ -214,8 +250,13 @@ class GeminiAiService(
         }
     }
 
-    private fun postGenerateContent(apiKey: String, jsonBody: String): String {
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+    private fun postGenerateContent(
+        apiKey: String,
+        jsonBody: String,
+        modelOverride: String = model
+    ): String {
+        val activeModel = normalizeModelId(modelOverride)
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$activeModel:generateContent")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
@@ -392,9 +433,54 @@ class GeminiAiService(
     }
 
     companion object {
-        const val DEFAULT_MODEL = "gemini-2.5-flash"
+        const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+
+        val RECOMMENDED_MODELS: List<String> = listOf(
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash"
+        )
 
         private val parserJson = Json { ignoreUnknownKeys = true }
+
+        /**
+         * Normalizes user-entered or API-returned model IDs (strips optional "models/" prefix).
+         */
+        fun normalizeModelId(raw: String?): String =
+            raw?.trim()
+                ?.removePrefix("models/")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: DEFAULT_MODEL
+
+        /**
+         * Pure parser for `GET /v1beta/models` response.
+         * Keeps only models supporting `generateContent`, strips `models/`, and orders recommended models first.
+         */
+        fun parseAvailableModels(rawJson: String): List<String> = runCatching {
+            val root = parserJson.parseToJsonElement(rawJson).jsonObject
+            val modelsArray = root["models"]?.jsonArray ?: return emptyList()
+            val found = linkedSetOf<String>()
+            for (el in modelsArray) {
+                val obj = el as? JsonObject ?: continue
+                val methods = obj["supportedGenerationMethods"]?.jsonArray
+                    ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                    .orEmpty()
+                if ("generateContent" !in methods) continue
+                val rawName = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val normalized = rawName.trim().removePrefix("models/").trim()
+                if (normalized.isNotEmpty()) {
+                    found.add(normalized)
+                }
+            }
+            val prioritized = mutableListOf<String>()
+            RECOMMENDED_MODELS.forEach { rec ->
+                if (rec in found) prioritized.add(rec)
+            }
+            found.sorted().forEach { id ->
+                if (id !in prioritized) prioritized.add(id)
+            }
+            prioritized
+        }.getOrDefault(emptyList())
 
         /**
          * Pure parser turning a raw Gemini REST JSON response into a typed [GeminiParsedResponse].

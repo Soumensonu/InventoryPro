@@ -50,7 +50,8 @@ import kotlinx.serialization.json.put
 data class AiAssistantUiState(
     val messages: List<AiChatMessage> = emptyList(),
     val isLoading: Boolean = false,
-    val hasApiKey: Boolean = false
+    val hasApiKey: Boolean = false,
+    val activeModel: String = GeminiAiService.DEFAULT_MODEL
 )
 
 class AiAssistantViewModel(
@@ -71,7 +72,8 @@ class AiAssistantViewModel(
                     text = "Ask about low stock, expiring batches, pending orders, or draft a sale, usage log, or purchase order for confirmation."
                 )
             ),
-            hasApiKey = secretsStore.hasGeminiApiKey()
+            hasApiKey = secretsStore.hasGeminiApiKey(),
+            activeModel = secretsStore.getGeminiModel()
         )
     )
     val uiState: StateFlow<AiAssistantUiState> = _uiState.asStateFlow()
@@ -80,7 +82,12 @@ class AiAssistantViewModel(
     private val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
 
     fun refreshKeyStatus() {
-        _uiState.update { it.copy(hasApiKey = secretsStore.hasGeminiApiKey()) }
+        _uiState.update {
+            it.copy(
+                hasApiKey = secretsStore.hasGeminiApiKey(),
+                activeModel = secretsStore.getGeminiModel()
+            )
+        }
     }
 
     fun sendMessage(text: String) {
@@ -89,9 +96,11 @@ class AiAssistantViewModel(
 
         val store = appState.activeStore.value ?: return
         val apiKey = secretsStore.getGeminiApiKey()
+        val selectedModel = secretsStore.getGeminiModel()
         _uiState.update {
             it.copy(
                 hasApiKey = apiKey.isNotBlank(),
+                activeModel = selectedModel,
                 isLoading = true,
                 messages = it.messages + AiChatMessage(
                     id = UUID.randomUUID().toString(),
@@ -119,13 +128,14 @@ class AiAssistantViewModel(
                 userMessage = trimmed,
                 mode = store.mode,
                 storeName = store.name,
-                history = history
+                history = history,
+                modelOverride = selectedModel
             )
             when (parsed) {
                 is GeminiParsedResponse.Text -> appendAssistant(parsed.message)
                 is GeminiParsedResponse.Error -> appendAssistant("Error: ${parsed.message}")
                 is GeminiParsedResponse.FunctionCall -> handleToolCall(
-                    apiKey, trimmed, store.id, store.name, store.mode, parsed.call, parsed.accompanyingText
+                    apiKey, selectedModel, trimmed, store.id, store.name, store.mode, parsed.call, parsed.accompanyingText
                 )
             }
             _uiState.update { it.copy(isLoading = false) }
@@ -134,6 +144,7 @@ class AiAssistantViewModel(
 
     private suspend fun handleToolCall(
         apiKey: String,
+        selectedModel: String,
         userPrompt: String,
         storeId: Long,
         storeName: String,
@@ -143,7 +154,15 @@ class AiAssistantViewModel(
     ) {
         if (call.name in AiToolNames.READ_ONLY) {
             val resultJson = executeReadOnlyTool(storeId, mode, call)
-            val summary = aiService.summarizeToolResult(apiKey, userPrompt, call.name, resultJson, mode, storeName)
+            val summary = aiService.summarizeToolResult(
+                apiKey = apiKey,
+                originalUserMessage = userPrompt,
+                toolName = call.name,
+                toolResultJson = resultJson,
+                mode = mode,
+                storeName = storeName,
+                modelOverride = selectedModel
+            )
             appendAssistant(summary)
         } else if (call.name in AiToolNames.WRITE) {
             val preview = buildWritePreview(storeId, mode, call)
