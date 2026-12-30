@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Top face (solid single-color for Android 13+ themed icons) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M52.3,26.8 C53.35,26.2 54.65,26.2 55.7,26.8 L75.2,37.8 C76.0,38.25 76.0,39.4 75.2,39.85 L55.7,50.85 C54.65,51.45 53.35,51.45 52.3,50.85 L32.8,39.85 C32.0,39.4 32.0,38.25 32.8,37.8 Z" />
+
+    <!-- Left face with ledger bar cutouts (evenOdd fillType so bars punch through cleanly) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M31.5,42.3 C31.5,41.3 32.55,40.7 33.4,41.2 L51.6,51.6 C52.25,51.97 52.65,52.65 52.65,53.4 L52.65,75.4 C52.65,76.4 51.6,77.0 50.75,76.5 L32.55,66.1 C31.9,65.73 31.5,65.05 31.5,64.3 Z M35.8,48.2 L48.2,55.3 L47.0,57.5 L34.6,50.4 Z M35.8,54.2 L45.6,59.8 L44.4,62.0 L34.6,56.4 Z M35.8,60.2 L42.8,64.2 L41.6,66.4 L34.6,62.4 Z" />
+
+    <!-- Right face with checkmark cutout (evenOdd fillType for clean themed silhouette) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M76.5,42.3 C76.5,41.3 75.45,40.7 74.6,41.2 L56.4,51.6 C55.75,51.97 55.35,52.65 55.35,53.4 L55.35,75.4 C55.35,76.4 56.4,77.0 57.25,76.5 L75.45,66.1 C76.1,65.73 76.5,65.05 76.5,64.3 Z M60.0,57.3 L63.9,61.0 L71.2,50.8 L73.9,52.7 L64.5,65.8 L57.7,59.6 Z" />
+</vector>

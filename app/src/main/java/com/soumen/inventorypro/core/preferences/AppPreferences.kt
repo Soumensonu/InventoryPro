@@ -48,7 +48,8 @@ data class AppConfigState(
     val customCategories: List<String> = AppPreferences.DEFAULT_CATEGORIES,
     val customUnits: List<String> = AppPreferences.DEFAULT_UNITS,
     val fieldVisibility: FieldVisibilitySettings = FieldVisibilitySettings(),
-    val pdfColumns: PdfColumnSettings = PdfColumnSettings()
+    val pdfColumns: PdfColumnSettings = PdfColumnSettings(),
+    val hasCompletedOnboarding: Boolean = false
 )
 
 class AppPreferences(context: Context) {

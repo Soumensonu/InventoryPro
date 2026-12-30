@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -57,9 +58,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.soumen.inventorypro.BuildConfig
 import com.soumen.inventorypro.core.database.PartyEntity
+import com.soumen.inventorypro.feature.splash.InventoryProEmblem
 import com.soumen.inventorypro.core.localization.AppLanguage
 import com.soumen.inventorypro.core.localization.LocalAppStrings
+import com.soumen.inventorypro.core.localization.onboardingStringsFor
 import com.soumen.inventorypro.core.model.CategoryTemplates
 import com.soumen.inventorypro.core.model.PartyType
 import com.soumen.inventorypro.core.model.Precision
@@ -313,6 +317,70 @@ fun AppSettingsScreen(
                 }
                 SettingSwitch("Total Column", pdf.showTotal) { checked ->
                     appState.updatePdfColumns { it.copy(showTotal = checked) }
+                }
+            }
+        }
+
+        // Feature Guide / App Tour replay
+        item {
+            val tourStrings = remember(currentLanguage) { onboardingStringsFor(currentLanguage) }
+            GlassCard(onClick = { appState.openOnboardingTour() }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoStories,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(tourStrings.featureGuideTitle, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = tourStrings.featureGuideSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "Open",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        // About Section
+        item {
+            GlassCard {
+                SectionHeader(title = "About")
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    InventoryProEmblem(size = 52.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Inventory Pro",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Smart multi-store stock, billing & ledger management.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

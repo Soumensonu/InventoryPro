@@ -85,10 +85,38 @@ class AppStateViewModel(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    private val _isAppReady = MutableStateFlow(false)
+    val isAppReady: StateFlow<Boolean> = _isAppReady.asStateFlow()
+
+    private val _splashFinished = MutableStateFlow(false)
+    val splashFinished: StateFlow<Boolean> = _splashFinished.asStateFlow()
+
+    private val _showOnboardingTour = MutableStateFlow(false)
+    val showOnboardingTour: StateFlow<Boolean> = _showOnboardingTour.asStateFlow()
+
     init {
         viewModelScope.launch {
-            database.ensureSeeded()
+            try {
+                database.ensureSeeded()
+            } finally {
+                _isAppReady.value = true
+            }
         }
+    }
+
+    fun markSplashFinished() {
+        _splashFinished.value = true
+    }
+
+    fun openOnboardingTour() {
+        _showOnboardingTour.value = true
+    }
+
+    fun completeOnboarding() {
+        if (!_config.value.hasCompletedOnboarding) {
+            updateConfig { it.copy(hasCompletedOnboarding = true) }
+        }
+        _showOnboardingTour.value = false
     }
 
     fun showMessage(message: String) {
