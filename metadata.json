@@ -1,0 +1,6 @@
+{
+  "name": "Inventory Pro",
+  "description": "Precision inventory, batch costing, GST billing, and double-entry stock ledger app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
